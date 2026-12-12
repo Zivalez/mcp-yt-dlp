@@ -1,0 +1,12 @@
+# mcp-yt-dlp
+
+> MCP server for media search, captions, downloads, and transcription.
+
+- [Agent instructions](AGENTS.md)
+- [Local installation](docs/installation.md)
+- [Docker and VPS](docs/deployment.md)
+- [MCP clients](docs/clients.md)
+- [Tools](docs/tools.md)
+- [Settings](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Maintenance](docs/maintenance.md)

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Zivalez/mcp-yt-dlp",
+  "description": "Search YouTube, read captions, and manage media downloads with yt-dlp.",
+  "repository": {"url":"https://github.com/Zivalez/mcp-yt-dlp","source":"github"},
+  "version": "2.1.0",
+  "remotes": [{"type":"streamable-http","url":"https://media.example.org/mcp"}]
+}

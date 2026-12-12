@@ -1,0 +1,57 @@
+services:
+  mcp:
+    build:
+      context: .
+      target: production
+      args:
+        ENABLE_AI: ${ENABLE_AI:-false}
+    environment:
+      HOST: 0.0.0.0
+      WORKER_THREADS: ${WORKER_THREADS:-false}
+      S3_BUCKET:
+      S3_REGION:
+      S3_ENDPOINT:
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      WHISPER_MODEL_DIR:
+      PORT: ${PORT:-3000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      API_KEYS: ${API_KEYS-}
+      SIGNING_KEY: ${SIGNING_KEY:?Set a separate signing secret}
+      OAUTH_ISSUER: ${OAUTH_ISSUER-}
+      OAUTH_JWKS_URL: ${OAUTH_JWKS_URL-}
+      MAX_DOWNLOADS: ${MAX_DOWNLOADS:-1}
+      MAX_QUEUE: ${MAX_QUEUE:-10}
+      MAX_METADATA: ${MAX_METADATA:-2}
+      MAX_SESSIONS: ${MAX_SESSIONS:-100}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+      REQUESTS_PER_MINUTE: ${REQUESTS_PER_MINUTE:-120}
+      METADATA_CACHE_SECONDS: ${METADATA_CACHE_SECONDS:-30}
+      DOWNLOAD_TIMEOUT_MS: ${DOWNLOAD_TIMEOUT_MS:-600000}
+      YTDLP_TIMEOUT_MS: ${YTDLP_TIMEOUT_MS:-60000}
+      YTDLP_MAX_BUFFER: ${YTDLP_MAX_BUFFER:-33554432}
+      MAX_STORAGE_MB: ${MAX_STORAGE_MB:-2048}
+      MAX_FILE_MB: ${MAX_FILE_MB:-500}
+      MIN_FREE_MB: ${MIN_FREE_MB:-256}
+      DOWNLOADS_TTL_MINUTES: ${DOWNLOADS_TTL_MINUTES:-120}
+      LEGACY_SSE: ${LEGACY_SSE:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS-}
+      ALLOWED_MEDIA_HOSTS: ${ALLOWED_MEDIA_HOSTS-}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+    volumes:
+      - downloads:/app/downloads
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
+    stop_grace_period: 25s
+    restart: unless-stopped
+volumes:
+  downloads:

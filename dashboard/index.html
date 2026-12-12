@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Downloads · MCP yt-dlp</title>
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="dm-sans.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div id="workspace">
+      <header>
+        <strong
+          ><svg
+            width="32"
+            height="32"
+            viewBox="0 0 32 32"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect width="32" height="32" rx="9" fill="currentColor" />
+            <path
+              d="M16 7v13m-6-6 6 6 6-6M8 24h16"
+              stroke="white"
+              stroke-width="2.5"
+            /></svg
+          >MCP yt-dlp</strong
+        >
+        <button id="auth">
+          <img src="icons/key-round.svg" width="17" height="17" alt="" />Server
+          access
+        </button>
+      </header>
+      <main>
+        <h1>Downloads<span aria-hidden="true">.</span></h1>
+        <form id="create" novalidate>
+          <fieldset>
+            <legend>Output</legend>
+            <div id="modes"></div>
+          </fieldset>
+          <div id="times" hidden>
+            <label id="from"
+              ><span>Start (seconds)</span
+              ><input inputmode="decimal" name="start" value="0"
+            /></label>
+            <label id="until"
+              >End (seconds)<input inputmode="decimal" name="end" value="30"
+            /></label>
+          </div>
+          <label for="media">Media URL</label>
+          <div class="entry">
+            <div class="url">
+              <img src="icons/link.svg" alt="" width="20" height="20" /><input
+                type="url"
+                id="media"
+                name="url"
+                required
+                maxlength="4096"
+                placeholder="Paste a video or playlist link"
+                autocomplete="off"
+                aria-describedby="error"
+              />
+            </div>
+            <button class="primary" id="submit">Add job</button>
+          </div>
+          <p id="error" role="alert"></p>
+        </form>
+        <section aria-labelledby="history">
+          <div class="row">
+            <h2 id="history">Job history</h2>
+            <button id="refresh">
+              <img
+                src="icons/refresh-cw.svg"
+                width="16"
+                height="16"
+                alt=""
+              />Refresh
+            </button>
+          </div>
+          <p id="summary" role="status">Connecting…</p>
+          <div id="list"></div>
+          <div id="pages" class="row" hidden>
+            <button id="prev">Previous</button><span id="page"></span
+            ><button id="next">Next</button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="overlay" hidden>
+      <form
+        id="prompt"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="question"
+        aria-describedby="explanation"
+        novalidate
+      >
+        <h2 id="question"></h2>
+        <p id="explanation"></p>
+        <label id="credentials" hidden
+          >Access token<input name="token" type="password" autocomplete="off"
+        /></label>
+        <div class="row">
+          <button type="button" id="dismiss">Cancel</button
+          ><button class="primary" id="accept">Apply</button>
+        </div>
+      </form>
+    </div>
+  </body>
+</html>

@@ -2,6 +2,16 @@ node_modules
 npm-debug.log
 .env
 .env.*
+!.env.example
+.venv/
+dist/
+coverage/
+downloads/
+.data/
+*cookies*.txt
+secrets/
+*.sqlite*
+*.pem
 
 # Downloaded media
 *.mp4
@@ -10,3 +20,14 @@ npm-debug.log
 *.m4a
 *.mp3
 *.part
+
+.ruff_cache/
+__pycache__/
+.models/
+*.key
+*.p12
+*.pfx
+*.log
+*.wav
+*.part-*
+*.ytdl

@@ -1,156 +1,72 @@
 # mcp-yt-dlp
 
-> An MCP (Model Context Protocol) server that exposes [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) as LLM-callable **tools** (Claude, ChatGPT, Cursor, Windsurf, and any MCP-compatible client).
+Search YouTube, read captions, and download media with yt-dlp. Use the browser dashboard to manage downloads or connect an AI agent through the Model Context Protocol (MCP).
 
-<p align="center">
-  <a href="./README.md"><img src="https://img.shields.io/badge/Lang-English-blue?style=for-the-badge" alt="English"></a>
-  <a href="./README.id.md"><img src="https://img.shields.io/badge/Bahasa-Indonesia-red?style=for-the-badge" alt="Bahasa Indonesia"></a>
-</p>
+Only download media you have permission to use.
 
----
+## Install with an AI agent
 
-## What is this?
+Send this prompt to an agent with terminal access. Replace “my computer” with your VPS if needed.
 
-MCP is a standard for connecting LLM applications to external tools. This server wraps the popular `yt-dlp` CLI so an LLM can call tools like **"fetch this YouTube video's metadata"** or **"transcribe this video"** via a structured API, without the LLM needing shell access.
-
-Supports both **Streamable HTTP** (modern, recommended) and **legacy SSE** transports — deployable to any Docker host (Dokploy, Coolify, Railway, Fly.io, bare VPS).
-
-## Tools
-
-| Tool | Description | Status on datacenter IP |
-|------|-------------|-------------------------|
-| `get-video-info` | Video metadata (title, channel, duration, views, description, tags). | ✅ Works (with cookies) |
-| `search-videos` | YouTube keyword search. | ✅ Works |
-| `get-playlist-info` | List videos in a playlist (flat, no per-video detail). | ✅ Works |
-| `get-subtitles` | Manual or auto-generated subtitles as plain text. | ✅ Works |
-| `get-formats` | Available formats (resolutions, codecs, bitrate, size). | ⚠️ Often empty on datacenter IPs (see below) |
-| `get-direct-url` | Direct stream URL for a given format. | ⚠️ Same as `get-formats` |
-| `download-video` | Download video/audio to server, return a public download URL (auto-expires). | ⚠️ Works for non-YouTube; YouTube hits PO Token wall |
-| `debug-info` | yt-dlp version, current config, optional verbose probe. | ✅ |
-
-## ⚠️ Important Clarification: YouTube Limitations on VPS
-
-YouTube actively detects and throttles datacenter IPs. On most VPS providers, you will see:
-
-- **`LOGIN_REQUIRED`** responses even when cookies are attached
-- **Empty `formats` array** — YouTube strips format URLs and signals that a *PO Token (Proof of Origin)* is required
-- Metadata (title, uploader, description) still returns fine
-
-This is **not a bug in this server** — it is YouTube's anti-bot policy. Fully-working YouTube download from a VPS in 2026 generally requires one of:
-
-1. **A PO Token provider** running alongside the server (e.g. [`bgutil-ytdlp-pot-provider`](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) as a sidecar container).
-2. **A residential proxy** (Bright Data, Webshare, etc.).
-3. **Long-lived YouTube account cookies** (account aged 1+ year with watch history) — often bypasses `LOGIN_REQUIRED`, not guaranteed.
-
-**For personal use**, running `yt-dlp` directly on your local machine remains the most reliable path. This MCP server is most valuable for its **metadata / search / transcript** tools, which an LLM can use to reason about videos without the LLM itself needing download capability.
-
-## Architecture
-
-```
-┌────────────┐   Streamable HTTP    ┌────────────────┐   execFile    ┌────────┐
-│  LLM host  │ ───────────────────► │  Express app   │ ────────────► │ yt-dlp │
-│ (Claude /  │    /mcp (sessions)   │ (Node 20, MCP  │               └────────┘
-│  Windsurf) │ ◄─────────────────── │   SDK v1.x)    │                   │
-└────────────┘   SSE events back    └────────────────┘                   ▼
-                                      │ /files/*     ◄── /app/downloads (volume)
-                                      │ /health
-                                      ▼
-                                   Public URL
+```text
+Install https://github.com/Zivalez/mcp-yt-dlp on my computer.
+Read AGENTS.md and follow the installation guide.
+Keep access private and optional features off.
+Verify the MCP connection and report how to start and stop the server.
 ```
 
-## Endpoints
+**For AI agents**. Read [AGENTS.md](AGENTS.md) first. Follow the guide for the requested environment. Preserve existing data and verify the result.
 
-- `POST/GET/DELETE /mcp` — Streamable HTTP transport (modern, recommended).
-- `GET /sse` + `POST /messages?sessionId=…` — legacy HTTP+SSE transport.
-- `GET /health` — liveness probe.
-- `GET /files/<name>` — download files produced by `download-video` (force-attachment, auto-expiring).
+## Choose an installation
 
-## Run locally
+| Target | Required | Guide |
+|---|---|---|
+| Windows, macOS or Linux | Node.js 24.11+ LTS, npm, uv, FFmpeg with libx264, ffprobe, and writable storage | [Local setup](docs/installation.md) |
+| Private Docker host or VPS | Docker Compose, authentication, a separate signing key, and persistent storage | [Private deployment](docs/deployment.md) |
+| Public VPS | Docker requirements plus a domain, HTTPS, and a reverse proxy | [Public deployment](docs/deployment.md#public-https-only) |
 
-Requirements: **Node.js 20+**, **Python 3**, **yt-dlp**, **ffmpeg**.
+### Quick start for a fresh local checkout
 
-```bash
-npm install
+```sh
+npm run bootstrap
 npm start
 ```
 
-Server listens on `http://localhost:3000`.
+In another terminal run `npm run verify`. On Windows use `npm.cmd` if PowerShell blocks npm scripts. For guided setup use `npm run setup -- --interactive` during [manual setup](docs/installation.md#manual-setup-or-an-existing-checkout).
 
-## Docker
+- Open the [dashboard](http://127.0.0.1:3000/dashboard/), choose an output, paste a URL, and select **Add job**. Review playlists before confirming.
+- [Connect an MCP client](docs/clients.md) over Streamable HTTP at `http://127.0.0.1:3000/mcp`.
+- See the [23 tools](docs/tools.md). Regular API keys see 22. Diagnostics require admin access.
 
-```bash
-docker build -t mcp-yt-dlp .
-docker run --rm -p 3000:3000 \
-  -e PUBLIC_BASE_URL=http://localhost:3000 \
-  -v ytdlp-downloads:/app/downloads \
-  mcp-yt-dlp
+Local access trusts processes on your computer. Enable authentication on shared machines. Use a regular user token in clients. Never share the signing key.
+
+## Optional features
+
+Local storage and one download at a time are the defaults. Enable [Whisper transcription, S3, or parallel workers](docs/configuration.md) only when needed. Source captions work without AI.
+
+## Help and maintenance
+
+- [Settings and limits](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Update, roll back, or uninstall](docs/maintenance.md)
+- [Release checklist](docs/release.md)
+- [Security and private reports](SECURITY.md)
+
+## Development
+
+Use plain English for project text. Keep a single README.
+
+```sh
+uv sync --locked
+npm ci --ignore-scripts
+npm run lint:python
+npm run format:check
+npm run check
+npm run check:docs
+npm test
+npm audit
 ```
 
-Mount a persistent volume at `/app/downloads` so downloaded files survive restarts until the TTL expires.
+Optional checks include `npm run test:dashboard` with Chrome, `npm run test:live` with access to YouTube and W3Schools, and `npm run test:ai` with `WHISPER_MODEL_DIR` and `TEST_SPEECH_WAV` pointing to a model and an English speech recording. The live test downloads a small public sample and revokes the link.
 
-## Configuration (environment variables)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3000` | HTTP port. |
-| `YTDLP_BIN` | `yt-dlp` | Path to the yt-dlp binary. |
-| `YTDLP_TIMEOUT_MS` | `60000` | Timeout per metadata yt-dlp invocation (ms). |
-| `YTDLP_MAX_BUFFER` | `33554432` | Max stdout buffer (bytes). |
-| `YTDLP_EXTRA_ARGS` | `--extractor-args youtube:player_client=tv_embedded,web_embedded,tv,mweb` | Extra yt-dlp args (bot-check bypass for YouTube). |
-| `YTDLP_COOKIES` | — | Path to a Netscape-format cookies file. |
-| `YTDLP_COOKIES_CONTENT` | — | Alternative: cookies file content as an env var (content is written to a writable tmp file at startup). |
-| `DOWNLOADS_DIR` | `/app/downloads` | Directory for `download-video` output. Should be a persistent volume. |
-| `DOWNLOADS_TTL_MINUTES` | `120` | Auto-delete files older than this (minutes). |
-| `DOWNLOAD_TIMEOUT_MS` | `600000` | Timeout for a single download (ms). |
-| `PUBLIC_BASE_URL` | `http://localhost:3000` | Public base URL used to build download links. **Must be set in production** (e.g. `https://ytdlp.example.com`). |
-
-## MCP client configuration
-
-### Claude Desktop / Windsurf (remote, Streamable HTTP — recommended)
-
-```json
-{
-  "mcpServers": {
-    "yt-dlp": {
-      "serverUrl": "https://ytdlp.example.com/mcp"
-    }
-  }
-}
-```
-
-### Legacy clients (SSE)
-
-```json
-{
-  "mcpServers": {
-    "yt-dlp": {
-      "serverUrl": "https://ytdlp.example.com/sse"
-    }
-  }
-}
-```
-
-## Cookies for YouTube
-
-To partially bypass the bot-check on a VPS, export cookies from a browser where a dedicated YouTube account is logged in:
-
-1. Install the **"Get cookies.txt LOCALLY"** browser extension.
-2. Log into YouTube with a dedicated account (**never your main account**).
-3. Export cookies as Netscape format.
-4. Either:
-   - Mount the file to `/app/cookies.txt` and set `YTDLP_COOKIES=/app/cookies.txt`, **or**
-   - Paste the file contents into `YTDLP_COOKIES_CONTENT`.
-
-> ⚠️ **Security**: Cookies grant access to that YouTube session. Never commit them to git, never share, and use a burner account.
-
-## Security notes
-
-- URL inputs are **never interpolated into a shell** — this server uses `execFile` with arg arrays (immune to command injection).
-- Each MCP session gets its own `McpServer` instance (no cross-session leakage).
-- Container runs as a non-root user (`node`).
-- There is **no built-in authentication**. For public exposure, put the service behind a reverse proxy with auth, a WAF, or an IP allowlist.
-- Downloaded files are served from `/files/*` with forced `Content-Disposition: attachment`, random UUID filenames, and a TTL. Anyone with the URL can download until expiry.
-
-## License
-
-MIT.
+[MIT license](LICENCE) · [DM Sans license](dashboard/font-license.txt) · [Lucide license](dashboard/icon-license.txt)

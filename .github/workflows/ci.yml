@@ -1,0 +1,84 @@
+name: Verify
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Scan release files for secrets
+        run: docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir /repo --redact --no-banner
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+        with:
+          version: "0.12.20"
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check src
+      - run: uv run --no-sync ruff format --check src
+      - run: npm ci --ignore-scripts
+      - run: npm run check:docs
+      - run: npm run setup -- --port 38671
+      - run: npm run doctor
+      - run: npm run format:check
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:dashboard
+      - run: |
+          node --env-file=.env index.js &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:38671/ready
+          npm run --silent verify -- --json
+      - run: npm audit --audit-level=high
+  container:
+    needs: [checks, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --target test .
+      - run: docker build --target production -t local/mcp:test .
+      - name: Check the optional transcription runtime
+        run: docker build --target runtime --build-arg ENABLE_AI=true .
+      - run: |
+          docker run -d --name smoke --read-only --tmpfs /tmp --tmpfs /app/downloads:uid=1000,gid=1000,mode=0700 -e PORT=4010 local/mcp:test
+          trap 'docker rm -f smoke' EXIT
+          docker exec smoke node -e "if(process.getuid()===0) process.exit(1)"
+          timeout 45 sh -c 'until docker exec smoke node -e "fetch(\"http://127.0.0.1:4010/ready\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; do sleep 2; done'
+      - name: Report all high and critical findings
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/mcp:test
+          severity: CRITICAL,HIGH
+          ignore-unfixed: false
+          exit-code: '0'
+      - name: Block high and critical findings with available fixes
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/mcp:test
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'

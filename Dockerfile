@@ -1,34 +1,55 @@
-FROM node:20-slim
-
-ENV NODE_ENV=production \
-    PORT=3000 \
-    YTDLP_BIN=yt-dlp
-
-# Instal dependencies sistem: python3, pip, ffmpeg, curl (healthcheck), ca-certificates
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        python3 python3-pip ffmpeg curl ca-certificates && \
-    python3 -m pip install --break-system-packages --no-cache-dir -U "yt-dlp[default]" && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
-
+FROM ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 AS uv
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
+FROM node AS dependencies
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 
-# Install deps (layer cache friendly)
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev && npm cache clean --force
-
-# Copy source
-COPY index.js ./
-
-# Siapkan folder download (bisa di-mount volume dari host)
-RUN mkdir -p /app/downloads && chown -R node:node /app
-
-# Jalankan sebagai non-root
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+ENV PATH="/opt/venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends python3 ffmpeg ca-certificates tini libstdc++6 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node \
+    && install -d -m 0700 -o node -g node /app/downloads
+COPY pyproject.toml uv.lock ./
+ARG ENABLE_AI=false
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    export UV_PROJECT_ENVIRONMENT=/opt/venv \
+    && if [ "$ENABLE_AI" = true ]; then set -- --extra ai; else set --; fi \
+    && uv sync --locked --no-dev --no-cache --no-python-downloads "$@"
+RUN if [ "$ENABLE_AI" = true ]; then \
+      ffmpeg -v error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 /tmp/check.wav \
+      && python3 -c "from faster_whisper.audio import decode_audio; assert len(decode_audio('/tmp/check.wav')) == 16000" \
+      && rm /tmp/check.wav; \
+    fi
+COPY package.json package-lock.json ./
+FROM runtime AS test
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+RUN npm ci --ignore-scripts
+COPY src ./src
+COPY dashboard ./dashboard
+COPY tests ./tests
+COPY scripts ./scripts
+COPY tsconfig.json index.js ./
 USER node
+RUN npm run check && npm test
 
+FROM runtime AS production
+LABEL io.modelcontextprotocol.server.name="io.github.Zivalez/mcp-yt-dlp"
+LABEL org.opencontainers.image.source="https://github.com/Zivalez/mcp-yt-dlp"
+ENV NODE_ENV=production PORT=3000 DOWNLOADS_DIR=/app/downloads
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY src ./src
+COPY dashboard ./dashboard
+COPY index.js LICENCE ./
+COPY scripts/cli.ts scripts/verify.ts ./scripts/
+USER node
 EXPOSE 3000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fsS http://localhost:3000/health || exit 1
-
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
 CMD ["node", "index.js"]

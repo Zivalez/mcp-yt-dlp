@@ -1,0 +1,10 @@
+services:
+  mcp:
+    build:
+      args:
+        ENABLE_AI: "true"
+    environment:
+      WHISPER_MODEL_DIR: /models/whisper
+    volumes:
+      - "${MODEL_HOST_PATH:?Mount a local faster-whisper model}:/models/whisper:ro"
+    mem_limit: 3g

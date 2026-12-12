@@ -1,0 +1,15 @@
+server {
+    listen 443 ssl;
+    server_name media.example.org;
+    ssl_certificate /etc/letsencrypt/live/media.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/media.example.org/privkey.pem;
+    access_log off;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 650s;
+    }
+}
