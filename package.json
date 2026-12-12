@@ -9,7 +9,7 @@
     "check:docs": "node scripts/docs.ts",
     "start": "node --env-file-if-exists=.env index.js",
     "dev": "node --watch index.js",
-    "lint:python": "uv run --no-sync ruff check src && uv run --no-sync ruff format --check src",
+    "lint:python": "uv run --no-sync ruff check src scripts tests && uv run --no-sync ruff format --check src scripts tests",
     "test": "node --test tests/*.test.ts",
     "test:ai": "node tests/ai.ts",
     "test:dashboard": "node tests/dashboard.ts",

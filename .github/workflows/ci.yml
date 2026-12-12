@@ -35,8 +35,8 @@ jobs:
         with:
           version: "0.12.20"
       - run: uv sync --locked
-      - run: uv run --no-sync ruff check src
-      - run: uv run --no-sync ruff format --check src
+      - run: npm run lint:python
+      - run: python -m unittest discover -s tests -p 'test_*.py'
       - run: npm ci --ignore-scripts
       - run: npm run check:docs
       - run: npm run setup -- --port 38671
@@ -61,24 +61,14 @@ jobs:
           persist-credentials: false
       - run: docker build --target test .
       - run: docker build --target production -t local/mcp:test .
-      - name: Check the optional transcription runtime
-        run: docker build --target runtime --build-arg ENABLE_AI=true .
+      - name: Build the optional transcription image
+        run: docker build --target production --build-arg ENABLE_AI=true -t local/mcp:ai .
       - run: |
           docker run -d --name smoke --read-only --tmpfs /tmp --tmpfs /app/downloads:uid=1000,gid=1000,mode=0700 -e PORT=4010 local/mcp:test
           trap 'docker rm -f smoke' EXIT
           docker exec smoke node -e "if(process.getuid()===0) process.exit(1)"
           timeout 45 sh -c 'until docker exec smoke node -e "fetch(\"http://127.0.0.1:4010/ready\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; do sleep 2; done'
-      - name: Report all high and critical findings
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: local/mcp:test
-          severity: CRITICAL,HIGH
-          ignore-unfixed: false
-          exit-code: '0'
-      - name: Block high and critical findings with available fixes
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: local/mcp:test
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
+      - name: Scan production vulnerabilities and secrets
+        run: python3 scripts/scan_image.py local/mcp:test
+      - name: Scan AI vulnerabilities and secrets
+        run: python3 scripts/scan_image.py local/mcp:ai
