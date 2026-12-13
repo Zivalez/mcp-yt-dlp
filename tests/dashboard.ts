@@ -106,18 +106,43 @@ try {
     await click("Check link");
     await click("Download video");
     await page.getByText("Ready", { exact: true }).waitFor();
-    for (const width of [320, 390, 640, 760, 1024, 1280]) {
+    for (const width of [320, 390, 440, 640, 760, 956, 1024, 1280]) {
       await page.setViewportSize({ width, height: 780 });
       assert.ok(
         await page.evaluate(
           "document.documentElement.scrollWidth <= innerWidth",
         ),
       );
-      if (process.env.DASH_SHOTS && [390, 1280].includes(width))
+      if (process.env.DASH_SHOTS && width === 1280)
         await page.screenshot({
           path: join(process.env.DASH_SHOTS, width + ".png"),
           fullPage: true,
         });
+    }
+    if (process.env.DASH_SHOTS) {
+      const mobile = await browser.newPage({
+        viewport: { width: 440, height: 956 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      });
+      await mobile.goto(base + "/dashboard/");
+      await mobile.getByText("Ready", { exact: true }).waitFor();
+      await mobile.getByRole("radio", { name: "MP3 audio" }).check();
+      await mobile.getByLabel("Media URL").fill("https://example.org/video");
+      await mobile.getByRole("button", { name: "Check link" }).click();
+      await mobile
+        .getByRole("button", { name: "Download MP3 audio" })
+        .waitFor();
+      await mobile.evaluate(() => document.fonts.ready);
+      await mobile.evaluate(() => window.scrollTo(0, 0));
+      const png = await mobile.screenshot({
+        path: join(process.env.DASH_SHOTS, "dashboard-mobile.png"),
+        animations: "disabled",
+      });
+      assert.equal(png.readUInt32BE(16), 1320);
+      assert.equal(png.readUInt32BE(20), 2868);
+      await mobile.close();
     }
     const file = await page
       .getByRole("link", { name: "Download" })
