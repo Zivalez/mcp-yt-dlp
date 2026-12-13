@@ -28,7 +28,12 @@ function classify(s: string) {
     );
   if (/sign in|login required|private video|cookies are required/i.test(s))
     return new Fault("ACCESS_REQUIRED", "Source requires authorized access.");
-  if (/429|too many requests/i.test(s))
+  if (/HTTP Error 403|403 Forbidden/i.test(s))
+    return new Fault(
+      "SOURCE_FORBIDDEN",
+      "The source refused access to this stream. Check the link or try another format.",
+    );
+  if (/HTTP Error 429|429 Too Many Requests|too many requests/i.test(s))
     return new Fault(
       "SOURCE_RATE_LIMITED",
       "Source rate limited. Try later.",
@@ -53,6 +58,11 @@ export function command(bin: string, args: string[], o: Options) {
       return fail(new Fault("CANCELLED", "Operation cancelled."));
     const env: NodeJS.ProcessEnv = {
       PYTHONIOENCODING: "utf-8",
+      PYTHONNOUSERSITE: "1",
+      PYTHONSAFEPATH: "1",
+      PYTHONDONTWRITEBYTECODE: "1",
+      HF_HUB_OFFLINE: "1",
+      AV_LOG_FORCE_NOCOLOR: "1",
       LANG: "C.UTF-8",
     };
     for (const key of [
@@ -74,13 +84,22 @@ export function command(bin: string, args: string[], o: Options) {
         https_proxy: o.proxy,
       });
     const windows = process.platform === "win32";
-    const p = spawn(bin, args, {
-      cwd: o.cwd,
-      windowsHide: true,
-      detached: !windows,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const offline =
+      process.env.MCP_OFFLINE_GUARD === "1" &&
+      (bin === "ffmpeg" ||
+        bin === "ffprobe" ||
+        args[0] === fileURLToPath(new URL("./speech.py", import.meta.url)));
+    const p = spawn(
+      offline ? "/usr/bin/python3" : bin,
+      offline ? ["-I", "/app/src/offline.py", bin, ...args] : args,
+      {
+        cwd: o.cwd,
+        windowsHide: true,
+        detached: !windows,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     let out = "",
       err = "",
       bytes = 0,
@@ -194,6 +213,10 @@ export const runtimeArgs = [
   "--ignore-config",
   "--no-cache-dir",
   "--no-plugin-dirs",
+  "--downloader",
+  "dash,m3u8:native",
+  "--postprocessor-args",
+  "ffmpeg_i:-protocol_whitelist file,pipe",
   "--js-runtimes",
   "node",
   "--no-playlist",
@@ -254,6 +277,19 @@ export type Download = {
   height?: number;
   audio_only?: boolean;
 };
+export function videoSelection(d: Pick<Download, "format" | "height">) {
+  // An explicit height is a hard cap. Auto uses the shorter edge for portrait
+  // media and prefers known dimensions over unverified fallback streams.
+  if (d.format && d.format !== "auto") return ["-f", d.format];
+  if (d.height)
+    return ["-f", `bv*[height<=${d.height}]+ba/b[height<=${d.height}]`];
+  return [
+    "-f",
+    "bv*[height>0]+ba/b[height>0]/bv*+ba/b",
+    "-S",
+    "vcodec:h264,res:720,acodec:aac",
+  ];
+}
 export async function download(
   rt: Runtime,
   d: Download,
@@ -262,16 +298,6 @@ export async function download(
   onProgress: (p: Progress) => void,
   cookies?: string,
 ) {
-  const h = d.height ?? 720;
-  const fmt =
-    d.format && d.format !== "auto"
-      ? d.format
-      : "bv*[height<=" +
-        h +
-        "]+ba/b[height<=" +
-        h +
-        "]" +
-        (d.height ? "" : "/b[height<=?720]");
   const args = [
     ...base(rt, cookies),
     "--max-filesize",
@@ -294,7 +320,7 @@ export async function download(
     "!is_live & !is_upcoming & !playlist_id",
     ...(d.audio_only
       ? ["-x", "--audio-format", "mp3"]
-      : ["-f", fmt, "--merge-output-format", "mp4"]),
+      : [...videoSelection(d), "--merge-output-format", "mp4"]),
     "-o",
     join(dir, "media.%(ext)s"),
     "--",

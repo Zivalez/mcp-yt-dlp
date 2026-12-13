@@ -440,7 +440,7 @@ export function catalog(s: Services, who: Principal) {
       },
     ),
     "download-video": tool(
-      "Download one authorized media item. auto prefers up to 720p and accepts unknown height. Set height for a strict limit. Set background=true for a job ID.",
+      "Download one authorized media item. Auto prefers H.264 near 720p and can select a higher resolution. Set height for a strict limit. Set background=true for a job ID.",
       {
         url,
         format: selector.optional(),

@@ -15,6 +15,11 @@ export function publicAddress(address: string) {
   );
 }
 export function target(s: string, hosts: string[] = []) {
+  ensure(
+    !/[\x00-\x20\x7f\\]/.test(s),
+    "INVALID_URL",
+    "Encode spaces and remove control characters.",
+  );
   let u: URL;
   try {
     u = new URL(s);
@@ -47,15 +52,18 @@ export async function pin(u: URL, resolver = lookup) {
   return records.find((r) => r.family === 4) ?? records[0];
 }
 // Revalidate each HTTP redirect and pin the address used for this connection.
-export async function subtitleBody(
+async function resource(
   s: string,
   signal: AbortSignal,
-  hosts: string[] = [],
+  hosts: string[],
+  image: boolean,
   redirects = 0,
-): Promise<string> {
+): Promise<{ body: Buffer; type: string }> {
   ensure(redirects <= 3, "SUBTITLE_HTTP", "Too many redirects.");
   const u = target(s, hosts),
     ip = await pin(u);
+  if (image)
+    ensure(u.protocol === "https:", "URL_BLOCKED", "Use HTTPS for thumbnails.");
   const stream = await new Promise<import("node:http").IncomingMessage>(
     (ok, fail) => {
       const req = (u.protocol === "https:" ? https : http)(
@@ -76,14 +84,22 @@ export async function subtitleBody(
   const status = stream.statusCode ?? 0;
   if (status >= 300 && status < 400 && stream.headers.location) {
     stream.destroy();
-    return subtitleBody(
+    return resource(
       new URL(stream.headers.location, u).href,
       signal,
       hosts,
+      image,
       redirects + 1,
     );
   }
-  if (status !== 200 || /html/i.test(stream.headers["content-type"] ?? "")) {
+  const type = (stream.headers["content-type"] ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (
+    status !== 200 ||
+    (image ? !/^image\/(jpeg|png|webp)$/.test(type) : /html/i.test(type))
+  ) {
     stream.destroy();
     throw new Fault(
       "SUBTITLE_HTTP",
@@ -95,10 +111,34 @@ export async function subtitleBody(
   let size = 0;
   for await (const chunk of stream) {
     size += chunk.length;
-    ensure(size <= 4 * 1024 * 1024, "OUTPUT_LIMIT", "Subtitle too large.");
+    ensure(
+      size <= (image ? 512 * 1024 : 4 * 1024 * 1024),
+      "OUTPUT_LIMIT",
+      "Resource too large.",
+    );
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return { body: Buffer.concat(chunks), type };
+}
+export async function subtitleBody(
+  s: string,
+  signal: AbortSignal,
+  hosts: string[] = [],
+) {
+  return (await resource(s, signal, hosts, false)).body.toString("utf8");
+}
+export async function thumbnail(
+  s: string,
+  signal: AbortSignal,
+  hosts: string[],
+) {
+  const { body, type } = await resource(
+    s,
+    AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+    hosts,
+    true,
+  );
+  return { type, bytes: body.toString("base64") };
 }
 // yt-dlp uses this private proxy for subsequent extractor, redirect and CDN requests.
 // Keep network isolation at the container/firewall layer for non-HTTP subprocesses.
@@ -109,7 +149,8 @@ export async function startProxy(hosts: string[]) {
   const proxy = createServer(async (req, res) => {
     try {
       ensure(
-        req.headers["proxy-authorization"] === auth,
+        req.headers["proxy-authorization"] === auth &&
+          ["GET", "HEAD", "POST", "OPTIONS"].includes(req.method ?? ""),
         "FORBIDDEN",
         "Worker only.",
       );
@@ -122,6 +163,8 @@ export async function startProxy(hosts: string[]) {
       };
       delete headers["proxy-authorization"];
       delete headers["proxy-connection"];
+      delete headers.upgrade;
+      headers.connection = "close";
       const out = http(
         {
           method: req.method,
@@ -148,6 +191,9 @@ export async function startProxy(hosts: string[]) {
       res.writeHead(403).end();
     }
   });
+  proxy.maxConnections = 128;
+  proxy.headersTimeout = 15000;
+  proxy.requestTimeout = 60000;
   proxy.on("connection", (s) => {
     sockets.add(s);
     s.on("close", () => sockets.delete(s));
@@ -157,7 +203,8 @@ export async function startProxy(hosts: string[]) {
     try {
       ensure(
         req.headers["proxy-authorization"] === auth &&
-          req.url?.endsWith(":443"),
+          req.url &&
+          /^(?:[a-z0-9.-]+|\[[a-f0-9:]+\]):443$/i.test(req.url),
         "FORBIDDEN",
         "Worker only.",
       );

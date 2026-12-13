@@ -8,6 +8,8 @@
 | Server unavailable | Check `GET /health` for the process and `GET /ready` for media tools and storage. For Docker inspect `docker compose ps` and private service logs. |
 | 401 or 403 | Check token, scope, exact origin, Host header, and proxy forwarding. Use a regular key for media jobs. |
 | 429 | Pause and retry. Check queue size, session count, and rate limits. |
+| `SOURCE_FORBIDDEN` | The media host refused the stream. Check that you can access the source. Try another available format if permitted. |
+| Check link works but the download fails | Metadata and video streams can have different permissions. Check the file limit and available formats. A strict height of 720 excludes a 576 × 1024 portrait video. |
 | `STORAGE_QUOTA` | Check free space, temporary files, limits, and volume permissions. Remove only your own unneeded jobs. |
 | `FORMAT_UNAVAILABLE` | Call `get-formats`. Check [extractor notes](https://github.com/yt-dlp/yt-dlp/wiki/Extractors) for site restrictions. |
 | Missing transcript option | Check the AI extra, the model directory, and the Python interpreter. Restart the server. |

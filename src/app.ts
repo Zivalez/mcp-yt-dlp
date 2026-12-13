@@ -7,8 +7,8 @@ import { access, constants } from "node:fs/promises";
 import { config, scopes, type Config } from "./config.ts";
 import { command, download, inspect } from "./runner.ts";
 import { checkSpace, storage, jobName } from "./files.ts";
-import { authenticate, RateLimit } from "./security.ts";
-import { startProxy, subtitleBody } from "./network.ts";
+import { authenticate, RateLimit, Slots } from "./security.ts";
+import { startProxy, subtitleBody, thumbnail } from "./network.ts";
 import { Jobs } from "./jobs.ts";
 import { Library } from "./library.ts";
 import { protocol } from "./protocol.ts";
@@ -25,12 +25,11 @@ export async function createApp(c: Config, adapters: Adapters = {}) {
   const rt = { ...c.rt, proxy: proxy.url };
   let jobs: Jobs;
   try {
-    jobs = new Jobs(c, root, rt, adapters.worker);
+    jobs = await Jobs.open(c, root, rt, adapters.worker);
   } catch (e) {
     proxy.close();
     throw e;
   }
-  await jobs.sweep();
   const library = new Library(c, rt, adapters.extract, adapters.fetch);
   const versions: Record<string, string> = { node: process.version };
   const metrics = { calls: 0, errors: 0 };
@@ -221,6 +220,7 @@ export async function createApp(c: Config, adapters: Adapters = {}) {
     express.json({ limit: "64kb", inflate: false }),
   );
   const services = { jobs, library, versions, metrics };
+  const covers = new Slots();
   app.post(
     "/api/jobs/:name",
     express.json({ limit: "8kb", inflate: false }),
@@ -230,6 +230,7 @@ export async function createApp(c: Config, adapters: Adapters = {}) {
       if (
         ![
           "list-downloads",
+          "get-video-info",
           "download-video",
           "cancel-download",
           "delete-download",
@@ -270,7 +271,35 @@ export async function createApp(c: Config, adapters: Adapters = {}) {
       );
       if (result.isError)
         res.status(422).json(JSON.parse(result.content[0].text));
-      else res.json({ ...result.structuredContent, aiEnabled: jobs.aiEnabled });
+      else if (name === "get-video-info") {
+        const {
+          title,
+          uploader,
+          duration,
+          duration_seconds,
+          extractor,
+          live_status,
+          thumbnail: cover,
+        } = result.structuredContent!;
+        const image =
+          typeof cover === "string" && cover.startsWith("https://")
+            ? await covers
+                .run(c.MAX_METADATA, () =>
+                  thumbnail(cover, controller.signal, c.allowedMedia),
+                )
+                .catch(() => undefined)
+            : undefined;
+        res.json({
+          title,
+          uploader,
+          duration,
+          duration_seconds,
+          extractor,
+          live_status,
+          image,
+        });
+      } else
+        res.json({ ...result.structuredContent, aiEnabled: jobs.aiEnabled });
     },
   );
   const closeProtocol = protocol(app, c, services);

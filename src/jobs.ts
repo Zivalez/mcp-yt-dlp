@@ -102,8 +102,27 @@ export class Jobs {
   #rt: Runtime;
   #worker: typeof download;
   #sweeping?: Promise<void>;
-  #timer: NodeJS.Timeout;
-  constructor(c: Config, root: string, rt: Runtime, worker = download) {
+  #timer?: NodeJS.Timeout;
+  static async open(c: Config, root: string, rt: Runtime, worker = download) {
+    const jobs = new Jobs(c, root, rt, worker);
+    try {
+      // Expired files must release their quota before queued jobs resume.
+      await jobs.#cleanup(Date.now());
+      jobs.#timer = setInterval(() => void jobs.sweep(), 60000);
+      jobs.#timer.unref();
+      jobs.#pump();
+      return jobs;
+    } catch (error) {
+      await jobs.close();
+      throw error;
+    }
+  }
+  private constructor(
+    c: Config,
+    root: string,
+    rt: Runtime,
+    worker: typeof download,
+  ) {
     this.#config = c;
     this.#root = root;
     this.#rt = rt;
@@ -155,9 +174,6 @@ CREATE TABLE IF NOT EXISTS jobs (
         "UPDATE jobs SET state='failed',reason='INTERRUPTED',request=NULL,expires=? WHERE state IN ('running','processing')",
       )
       .run(Date.now());
-    this.#timer = setInterval(() => void this.sweep(), 60000);
-    this.#timer.unref();
-    this.#pump();
   }
   #get(id: string, owner?: string) {
     const row = this.#db.prepare("SELECT * FROM jobs WHERE id=?").get(id) as
@@ -503,25 +519,30 @@ CREATE TABLE IF NOT EXISTS jobs (
         "UPDATE jobs SET state='expired' WHERE state='ready' AND expires<=?",
       )
       .run(now);
-    const rows = this.#db
-      .prepare(
-        "SELECT id FROM jobs WHERE clean=0 AND state IN ('expired','cancelled','failed') LIMIT 200",
-      )
-      .all();
-    for (const row of rows) {
-      const id = String(row.id);
-      if (this.#active.has(id)) continue;
-      try {
-        await this.#remote(id)?.remove(id);
-        this.#db.prepare("DELETE FROM objects WHERE id=?").run(id);
-        await discardJob(this.#root, id);
-        this.#db.prepare("UPDATE jobs SET clean=1 WHERE id=?").run(id);
-      } catch {
-        console.error("Job cleanup will be retried");
+    // Advance past failed deletions. Retry them on the next pass.
+    const pending = this.#db.prepare(
+      "SELECT rowid,id FROM jobs WHERE rowid>? AND clean=0 AND state IN ('expired','cancelled','failed') ORDER BY rowid LIMIT 200",
+    );
+    let cursor = 0;
+    for (;;) {
+      const rows = pending.all(cursor);
+      for (const row of rows) {
+        cursor = Number(row.rowid);
+        const id = String(row.id);
+        if (this.#active.has(id)) continue;
+        try {
+          await this.#remote(id)?.remove(id);
+          this.#db.prepare("DELETE FROM objects WHERE id=?").run(id);
+          await discardJob(this.#root, id);
+          this.#db.prepare("UPDATE jobs SET clean=1 WHERE id=?").run(id);
+        } catch {
+          console.error("Job cleanup will be retried");
+        }
       }
+      if (rows.length < 200) break;
     }
     this.#db
-      .prepare("DELETE FROM jobs WHERE clean=1 AND expires<?")
+      .prepare("DELETE FROM jobs WHERE clean=1 AND expires<=?")
       .run(now - 86400000);
   }
   async close() {
@@ -531,6 +552,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     for (const job of workers) job.controller.abort();
     await Promise.allSettled(workers.map((j) => j.done));
     await this.#sweeping;
+    await this.sweep();
     this.objects?.client.destroy();
     this.#db.close();
     this.#lease.close();

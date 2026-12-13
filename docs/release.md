@@ -9,6 +9,39 @@ Only maintainers with approval should publish a release. Installing the project 
 
 Publication is independent of installation. A container image alone does not provide a hosted MCP endpoint.
 
+## Verify a published image
+
+Protect release tags and restrict registry writes to maintainers. The manual workflow requires a version tag matching the package and a successful push CI run for that commit. It publishes only the standard full image. A staging tag can remain if verification fails. Never deploy a staging tag.
+
+The workflow checks the uploaded image configuration, signs the manifest with GitHub OIDC, and attaches build provenance and a CycloneDX software bill of materials (SBOM). It verifies all three before assigning the version tag. Use Bash, Cosign 3.1.6 and a current GitHub CLI with access to the repository and registry. Set the variables to the reviewed tag, commit and manifest digest from the release.
+
+```sh
+GITHUB_SHA="$COMMIT" bash scripts/verify-release.sh Zivalez/mcp-yt-dlp "$TAG" "$DIGEST"
+```
+
+Only deploy the verified reference printed by the script. Stop if verification fails. Local builds do not require signing credentials.
+
+## Local image review, 2026-12-13
+
+These Debian 13 results count affected packages separately. Trivy listed no fixed versions for the High and Critical findings. Rebuild and rescan the exact tag before publication.
+
+| Profile | High | Critical | Unique High or Critical IDs | SBOM components |
+|---|---:|---:|---:|---:|
+| Full | 91 | 3 | 41 | 440 |
+| Full with Whisper | 91 | 3 | 41 | 462 |
+| Compact | 72 | 0 | 21 | 253 |
+| Compact with Whisper | 72 | 0 | 21 | 275 |
+
+The [compact profile](deployment.md#optional-compact-image) removes two libraries linked to the three Critical findings. CI checks the expected media package and blocks compact builds if either library returns or any Critical finding appears. Scanner coverage can vary for custom builds and bundled libraries. Review upstream security updates too.
+
+| Package | Exposure and decision |
+|---|---|
+| `libmbedcrypto16` | FFmpeg links the crypto library. The [first](https://security-tracker.debian.org/tracker/CVE-2026-115490) and [second](https://security-tracker.debian.org/tracker/CVE-2026-116375) Critical findings concern Mbed TLS handshakes. The image contains the crypto package only. No affected TLS path was established. |
+| `libxml2` | FFmpeg links this XML library. [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) affects XML parsing. Media is untrusted and the review did not rule out exposure through media processing. |
+| Other High findings | The affected packages include Python 3.13, SQLite, Expat, cJSON, TIFF, libsndfile, X11 libraries, and Debian system utilities. The scanner counts affected packages separately. Reachability varies by workload. |
+
+Keep deployments private to trusted clients. Use the [security checklist](../SECURITY.md), restrict media hosts and outbound access, and keep container limits enabled. Defer public hosting until the target environment has been tested and the operator has reviewed the remaining risks. No scan rule was relaxed.
+
 ## Before tagging a version
 
 - Use `git status --short` to include new files. Check the staged diff and test a clean checkout. Confirm that private configuration, models, media, and database files stay out of Git.
@@ -19,16 +52,22 @@ Publication is independent of installation. A container image alone does not pro
 
 ## Run the same image checks as CI
 
-Use Python 3 and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image.
+Use Python 3.11 or later and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
 docker build --target production -t local/mcp:test .
-python3 scripts/scan_image.py local/mcp:test
+bash scripts/smoke-image.sh local/mcp:test
+python3 scripts/scan_image.py local/mcp:test --output reports/standard
 docker build --target production --build-arg ENABLE_AI=true -t local/mcp:ai .
-python3 scripts/scan_image.py local/mcp:ai
+bash scripts/smoke-image.sh local/mcp:ai
+python3 scripts/scan_image.py local/mcp:ai --output reports/ai
 ```
 
-The [scanner](../scripts/scan_image.py) runs Trivy on the image ID. It blocks High and Critical vulnerabilities with fixes and unreviewed High and Critical secrets. It reports vulnerabilities without fixes. A failed scan stops publication. Secret values and source excerpts stay out of the report.
+Repeat with `--build-arg MEDIA_PROFILE=compact` on the builds and `--profile compact` on the scans. Use separate report directories. CI also runs weekly. Review Dependabot updates and rerun the checks after merging.
+
+The [scanner](../scripts/scan_image.py) runs Trivy on the image ID. It blocks High and Critical findings with fixes, new package and vulnerability pairs at those levels, increases from High to Critical, and unreviewed High and Critical secrets. A failed scan stops publication. Secret values and source excerpts stay out of the report.
+
+Review `inventory.json` for all severities and changes from the [full image baseline](../scripts/image-baseline.json). Check `sbom.cdx.json` for installed components. The OpenVEX report marks outstanding High and Critical issues as under investigation. It grants no exemptions. Remove resolved entries after confirming them in rebuilt images. Document the risk and get a separate review before adding any entry.
 
 One exception covers the AWS access key ID on line 39 of the official yt-dlp 2026.12.6 Shahid extractor. The exact path, rule, line, and SHA-256 of the entire file must match. A second finding still blocks the image. When upgrading yt-dlp, verify the wheel against PyPI and `uv.lock`, inspect any change, and remove the exception if it is no longer needed. Never copy credentials into tests or logs.

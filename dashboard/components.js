@@ -34,7 +34,7 @@ export function outputPicker(form) {
     $("#until").hidden = mode !== "clip";
     $("#from span").textContent =
       mode === "clip" ? "Start (seconds)" : "Time (seconds)";
-    $("#submit").textContent = mode === "playlist" ? "Preview" : "Add job";
+    $("#submit").textContent = mode === "playlist" ? "Preview" : "Check link";
   }
   $("#modes").onchange = update;
   return (enabled) => {

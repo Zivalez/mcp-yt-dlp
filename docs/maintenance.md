@@ -5,6 +5,21 @@
 3. Run `uv sync --locked` and `npm ci --ignore-scripts`. Keep `--extra ai` on AI installations. Run `npm run doctor` and `npm start`. Docker users should run `docker compose up --build -d --wait` with the original project name and overlays.
 4. Repeat the [local checks](installation.md) or [deployment checks](deployment.md). To roll back, restore the previous revision and matching data backup.
 
+## Restart and cleanup
+
+Keep the same `DOWNLOADS_DIR` or Docker volume, including SQLite. Each job stores its own timestamps. Restarting the server or changing the default lifetime does not extend existing deadlines.
+
+| Job state | What happens on restart |
+|---|---|
+| Queued | The server resumes the queue after cleanup. Cancel unwanted jobs before stopping. |
+| Downloading or processing | Interrupted jobs show `INTERRUPTED`. Submit a new request to retry. |
+| Ready | The file stays available until its original expiry, normally two hours after completion. If the signing key changed, get a fresh link from Job history or `get-download-status`. |
+| Expired, failed, or cancelled | The server removes managed files and keeps the history entry for about 24 hours from expiry, failure, or cancellation. If both deadlines passed offline, one startup can clear both. |
+
+Cleanup runs at startup, about once a minute while running, and during a graceful shutdown. It retries failed deletions and keeps the associated record until cleanup succeeds. It never removes copies saved to your device.
+
+While the server is off, files remain on disk. For deletion on a schedule, keep the service running and monitor cleanup failures. If you only run it occasionally, delete sensitive files from Job history before stopping. Protect backups and configure version retention separately for S3.
+
 ## Uninstall
 
 Stop the native service with Ctrl+C or its service manager. For Docker use `docker compose down` to retain the volume. Remove only the matching MCP entry from clients. Revoke issued tokens and remove dedicated proxy routes. Keep files, secrets, and backups until the owner approves deletion. Preserve shared tools and unrelated volumes.

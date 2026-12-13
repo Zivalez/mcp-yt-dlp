@@ -94,6 +94,9 @@ test("network policy checks URLs and all resolver answers", async () => {
     "file:///example",
     "https://localhost:5050",
     "http://user@media.example",
+    "https://media.example/path with space",
+    "https://media.example/line\nbreak",
+    "https://media.example\\file",
   ])
     assert.throws(() => target(s));
   assert.throws(() => target("https://media.example", ["approved.example"]));
@@ -136,6 +139,17 @@ test("rate and concurrency limits recover", async () => {
     await assert.rejects(slots.run(1, async () => true));
   });
   assert.equal(slots.active, 0);
+});
+test("media processes use an isolated environment", async () => {
+  const output = await command(
+    process.execPath,
+    [
+      "-e",
+      "console.log(JSON.stringify([process.env.PYTHONNOUSERSITE,process.env.PYTHONSAFEPATH,process.env.HF_HUB_OFFLINE,process.env.SIGNING_KEY,process.env.NODE_OPTIONS]))",
+    ],
+    { timeout: 5000 },
+  );
+  assert.deepEqual(JSON.parse(output), ["1", "1", "1", null, null]);
 });
 test("missing binary, timeout and cancellation do not expose stderr", async () => {
   await assert.rejects(

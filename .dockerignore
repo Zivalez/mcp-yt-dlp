@@ -6,6 +6,8 @@
 !uv.lock
 !scripts/
 !scripts/**/*.ts
+!scripts/build-media.sh
+!src/offline.py
 !src/speech.py
 !dashboard/
 !dashboard/**

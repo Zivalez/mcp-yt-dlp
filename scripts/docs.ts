@@ -49,11 +49,14 @@ const tools = Array.from(
   read("src/tools.ts").matchAll(/^\s*"([\w-]+)": tool\(/gm),
   (m) => m[1],
 ).sort();
-const documented = Array.from(
-  read("docs/tools.md").matchAll(/^\| \x60([\w-]+)\x60 \|/gm),
-  (m) => m[1],
-).sort();
-assert.deepEqual(documented, tools);
+assert.ok(tools.length > 0, "No tool definitions found");
+for (const file of ["README.md", "docs/tools.md"]) {
+  const documented = Array.from(
+    read(file).matchAll(/^\| \x60([\w-]+)\x60 \|/gm),
+    (m) => m[1],
+  ).sort();
+  assert.deepEqual(documented, tools, file + " must list each tool once");
+}
 const settings = read("docs/configuration.md");
 for (const [, name] of read("src/config.ts").matchAll(/^  ([A-Z_]+): /gm))
   assert.ok(settings.includes(name), "Missing setting " + name);

@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -10,9 +11,30 @@ import { finalFile } from "../src/files.ts";
 const root = await mkdtemp(join(tmpdir(), "dash-"));
 const c = config({ DOWNLOADS_DIR: root });
 const service = await createApp(c, {
-  worker: async (_rt, _d, dir) => {
-    const p = join(dir, "media.mp4");
-    await writeFile(p, "test");
+  extract: async () => ({
+    title: "Test video",
+    duration: 40,
+    uploader: "Example",
+  }),
+  worker: async (_rt, d, dir) => {
+    const ext = d.audio_only
+      ? "mp3"
+      : d.action?.kind === "frame"
+        ? "jpg"
+        : "mp4";
+    const p = join(dir, "media." + ext);
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      d.audio_only
+        ? "sine=frequency=440:duration=12"
+        : "testsrc2=size=320x180:duration=12",
+      ...(ext === "jpg" ? ["-frames:v", "1"] : []),
+      p,
+    ]);
     return finalFile(dir, p);
   },
 });
@@ -59,7 +81,7 @@ try {
     assert.equal(await page.getByLabel("Access token").inputValue(), "");
     await click("Apply");
     await click("Refresh");
-    await click("Add job");
+    await click("Check link");
     await page.getByText("Enter a full HTTP or HTTPS link.").waitFor();
     await choose("MP3 audio");
     await page.keyboard.press("ArrowRight");
@@ -69,11 +91,20 @@ try {
     await choose("MP4 clip");
     await page.getByLabel("End (seconds)").fill("10");
     await url.fill("https://example.org/video");
-    await click("Add job");
+    await click("Check link");
     await page.getByText(/Choose an end time/).waitFor();
     await choose("Video");
     await page.getByLabel("Media URL").fill("https://example.org/video");
-    await page.getByRole("button", { name: "Add job" }).click();
+    await click("Check link");
+    await page.getByText("Test video").waitFor();
+    assert.equal(service.jobs.list("local", 10, 0).jobs.length, 0);
+    await url.fill("https://example.org/changed");
+    assert.equal(
+      await page.getByRole("button", { name: "Download video" }).isVisible(),
+      false,
+    );
+    await click("Check link");
+    await click("Download video");
     await page.getByText("Ready", { exact: true }).waitFor();
     for (const width of [320, 390, 640, 760, 1024, 1280]) {
       await page.setViewportSize({ width, height: 780 });
@@ -95,13 +126,53 @@ try {
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download" }).click();
     assert.equal(await (await download).failure(), null);
-    assert.equal(await (await page.request.get(base + file)).text(), "test");
+    assert.ok((await (await page.request.get(base + file)).body()).length > 0);
+    await click("Preview");
+    await page.getByText(/320 × 180/).waitFor();
+    await click("Play");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector<HTMLVideoElement>("dialog video")
+          ?.currentTime ?? 0) > 0,
+    );
+    await click("Pause");
+    await click("Mute");
+    await click("Unmute");
+    await page.getByRole("slider").press("ArrowRight");
+    await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
     await click("Delete");
     await click("Cancel");
     await click("Delete");
     await click("Delete file");
     await page.getByText("Expired").waitFor();
     assert.equal((await page.request.get(base + file)).status(), 404);
+    for (const mode of ["MP3 audio", "JPEG frame", "MP4 clip"]) {
+      await choose(mode);
+      if (mode === "MP4 clip")
+        await page.getByLabel("End (seconds)").fill("25");
+      await url.fill("https://example.org/demo");
+      await click("Check link");
+      await click("Download " + mode);
+      await click("Preview");
+      if (mode === "JPEG frame") await page.getByText(/320 × 180/).waitFor();
+      else {
+        await click("Play");
+        await page.getByRole("button", { name: "Pause" }).waitFor();
+        await page.waitForFunction(
+          () =>
+            (document.querySelector<HTMLMediaElement>(
+              "dialog audio,dialog video",
+            )?.currentTime ?? 0) > 0,
+        );
+      }
+      await click("Close");
+      await click("Delete");
+      await click("Delete file");
+      await page
+        .getByRole("button", { name: "Preview" })
+        .waitFor({ state: "detached" });
+    }
     const items = [{ title: "Demo", url: "https://example.org/demo" }];
     const calls: string[] = [];
     await page.route("**/api/jobs/*", async (route) => {
@@ -125,6 +196,8 @@ try {
         });
       if (name === "download-playlist" && !args.confirm)
         return route.fulfill({ json: { items, previewToken: "test-preview" } });
+      if (name === "get-video-info")
+        return route.fulfill({ json: { title: "Demo", duration_seconds: 40 } });
       if (name === "download-playlist")
         assert.equal(args.previewToken, "test-preview");
       if (name === "transcribe-audio") assert.equal(args.consent, true);
@@ -150,7 +223,11 @@ try {
       if (mode === "MP4 clip")
         await page.getByLabel("End (seconds)").fill("25");
       await url.fill("https://example.org/demo");
-      await click(mode === "Playlist" ? "Preview" : "Add job");
+      await click(mode === "Playlist" ? "Preview" : "Check link");
+      if (mode !== "Playlist")
+        await click(
+          mode === "Transcript" ? "Transcribe audio" : "Download " + mode,
+        );
       if (mode === "Playlist") await click("Download");
       if (mode === "Transcript") await click("Transcribe");
       await page.waitForFunction(() => !document.querySelector("form")!.inert);

@@ -1,0 +1,231 @@
+{
+  "CVE-2025-69720": {
+    "packages": ["libncursesw6", "libtinfo6", "ncurses-base", "ncurses-bin"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-109089": {
+    "packages": ["libxi6"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-109090": {
+    "packages": ["libxi6"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-113351": {
+    "packages": ["libexpat1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-115490": {
+    "packages": ["libmbedcrypto16"],
+    "severity": "CRITICAL"
+  },
+  "CVE-2026-115506": {
+    "packages": ["libexpat1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-116375": {
+    "packages": ["libmbedcrypto16"],
+    "severity": "CRITICAL"
+  },
+  "CVE-2026-117610": {
+    "packages": ["libexpat1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-118370": {
+    "packages": ["libexpat1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-119373": {
+    "packages": ["libsqlite3-0"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-119374": {
+    "packages": ["libsqlite3-0"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-119379": {
+    "packages": ["libsqlite3-0"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-137992": {
+    "packages": ["libexpat1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-15308": {
+    "packages": [
+      "libpython3.13-minimal",
+      "libpython3.13-stdlib",
+      "python3.13",
+      "python3.13-minimal"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-16554": {
+    "packages": ["libcjson1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-16742": {
+    "packages": ["libsystemd0", "libudev1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-19445": {
+    "packages": [
+      "libpython3.13-minimal",
+      "libpython3.13-stdlib",
+      "python3.13",
+      "python3.13-minimal"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-19553": {
+    "packages": [
+      "libpython3.13-minimal",
+      "libpython3.13-stdlib",
+      "python3.13",
+      "python3.13-minimal"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-29036": {
+    "packages": ["libcjson1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-37555": {
+    "packages": ["libsndfile1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-52490": {
+    "packages": ["libtiff6"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-54369": {
+    "packages": ["libacl1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-6653": {
+    "packages": ["libxml2"],
+    "severity": "CRITICAL"
+  },
+  "CVE-2026-67215": {
+    "packages": ["libcjson1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-67216": {
+    "packages": ["libcjson1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-7210": {
+    "packages": [
+      "libpython3.13-minimal",
+      "libpython3.13-stdlib",
+      "python3.13",
+      "python3.13-minimal"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-74860": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-76642": {
+    "packages": [
+      "bsdutils",
+      "libblkid1",
+      "liblastlog2-2",
+      "libmount1",
+      "libsmartcols1",
+      "libuuid1",
+      "login",
+      "mount",
+      "util-linux"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-78408": {
+    "packages": [
+      "bsdutils",
+      "libblkid1",
+      "liblastlog2-2",
+      "libmount1",
+      "libsmartcols1",
+      "libuuid1",
+      "login",
+      "mount",
+      "util-linux"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-78409": {
+    "packages": [
+      "bsdutils",
+      "libblkid1",
+      "liblastlog2-2",
+      "libmount1",
+      "libsmartcols1",
+      "libuuid1",
+      "login",
+      "mount",
+      "util-linux"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-78410": {
+    "packages": [
+      "bsdutils",
+      "libblkid1",
+      "liblastlog2-2",
+      "libmount1",
+      "libsmartcols1",
+      "libuuid1",
+      "login",
+      "mount",
+      "util-linux"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-82049": {
+    "packages": [
+      "libpython3.13-minimal",
+      "libpython3.13-stdlib",
+      "python3.13",
+      "python3.13-minimal"
+    ],
+    "severity": "HIGH"
+  },
+  "CVE-2026-86138": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-86140": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-86142": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-86143": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-86144": {
+    "packages": ["libxml2"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-87933": {
+    "packages": ["libcjson1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-88806": {
+    "packages": ["libx11-6", "libx11-data", "libx11-xcb1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-88807": {
+    "packages": ["libxrender1"],
+    "severity": "HIGH"
+  },
+  "CVE-2026-9538": {
+    "packages": ["perl-base"],
+    "severity": "HIGH"
+  }
+}

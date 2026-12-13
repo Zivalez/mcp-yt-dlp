@@ -26,7 +26,69 @@ import {
   video,
 } from "../src/media.ts";
 import { discardJob, jobPath, finalFile, storage } from "../src/files.ts";
-import { download, inspect } from "../src/runner.ts";
+import {
+  download,
+  inspect,
+  videoSelection,
+  runtimeArgs,
+} from "../src/runner.ts";
+
+test("auto handles portrait and 1080-only sources while an explicit height stays strict", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "mcp-selection-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "source.json");
+  const stream = (
+    format_id: string,
+    width?: number,
+    height?: number,
+    vcodec = "h264",
+  ) => ({
+    format_id,
+    width,
+    height,
+    vcodec,
+    acodec: "aac",
+    ext: "mp4",
+    url: "https://media.example/" + format_id + ".mp4",
+  });
+  const pick = async (
+    formats: ReturnType<typeof stream>[],
+    options: Parameters<typeof videoSelection>[0] = {},
+  ) => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        id: "sample",
+        title: "Example",
+        extractor: "generic",
+        webpage_url: "https://media.example/",
+        formats,
+      }),
+    );
+    const result = await promisify(execFile)(config({}).rt.bin, [
+      ...runtimeArgs,
+      "--simulate",
+      "--load-info-json",
+      file,
+      "--print",
+      "format_id",
+      ...videoSelection(options),
+    ]);
+    return result.stdout.trim();
+  };
+  const portrait = [
+    stream("unknown"),
+    stream("portrait", 576, 1024),
+    stream("hevc", 720, 1280, "h265"),
+  ];
+  assert.equal(await pick(portrait), "portrait");
+  assert.equal(await pick([stream("hd", 1440, 1080)]), "hd");
+  assert.equal(await pick(portrait, { format: "hevc" }), "hevc");
+  await assert.rejects(
+    pick(portrait, { height: 720 }),
+    /Requested format is not available/i,
+  );
+});
 
 test("foreign files survive cleanup and temporary files cannot be delivered", async (t) => {
   const tmp = await mkdtemp(join(tmpdir(), "mcp-files-"));

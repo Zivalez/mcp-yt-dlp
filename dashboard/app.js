@@ -1,4 +1,5 @@
 import { $, element, ask, outputPicker, progress } from "./components.js";
+import { clearThumbnails, previewButton, syncPreview } from "./preview.js";
 const form = $("#create"),
   list = $("#list"),
   setSpeech = outputPicker(form);
@@ -20,6 +21,16 @@ const outputs = {
   frame: "JPEG frame",
   audio: "MP3 audio",
   video: "Video",
+};
+const failures = {
+  FORMAT_UNAVAILABLE: "No matching stream. Check the link or try MP3 audio.",
+  SOURCE_FORBIDDEN: "The source denied access to this stream.",
+  MEDIA_ERROR:
+    "The source or media could not be processed. Check the link and try again.",
+  ACCESS_REQUIRED: "This source requires authorized access.",
+  INVALID_RANGE: "The selected time is outside the video.",
+  FILE_TOO_LARGE: "This file exceeds the server limit.",
+  SOURCE_RATE_LIMITED: "The source is busy. Try again later.",
 };
 const date = (value) =>
   new Date(value).toLocaleString("en-US", {
@@ -62,7 +73,7 @@ function render(job) {
       [
         date(job.createdAt),
         job.size_human,
-        job.reason,
+        failures[job.reason] || job.reason,
         job.expiresAt && "Expires " + date(job.expiresAt),
       ]
         .filter(Boolean)
@@ -78,6 +89,10 @@ function render(job) {
     const link = element("a", "Download"),
       url = new URL(job.download_url);
     link.href = url.pathname + url.search;
+    if (["video", "clip", "audio", "frame"].includes(job.operation)) {
+      const preview = previewButton(job, outputs[job.operation], link);
+      actions.append(preview);
+    }
     actions.append(link);
   }
   if (active || job.status === "ready") {
@@ -127,6 +142,7 @@ async function refresh() {
     $("#prev").disabled = !offset;
     $("#next").disabled = data.nextCursor == null;
     setSpeech(data.aiEnabled);
+    $("#retention").hidden = !data.jobs.length;
     const focused = document.activeElement,
       id = focused.closest("article")?.id;
     const empty = element("div");
@@ -135,16 +151,40 @@ async function refresh() {
       element("b", "No jobs yet"),
       element("p", "Add a link above to start your first download."),
     );
-    list.replaceChildren(
-      ...(data.jobs.length ? data.jobs.map(render) : [empty]),
-    );
-    if (id)
+    syncPreview(data.jobs);
+    if (!data.jobs.length) {
+      clearThumbnails(list);
+      list.replaceChildren(empty);
+    } else {
+      // Keep loaded thumbnails intact during the five-second status poll.
+      const rows = data.jobs.map((job) => {
+        const current = document.getElementById("job-" + job.jobId);
+        const url = job.download_url && new URL(job.download_url);
+        return url &&
+          current?.querySelector("a")?.getAttribute("href") ===
+            url.pathname + url.search
+          ? current
+          : render(job);
+      });
+      for (const child of [...list.children])
+        if (!rows.includes(child)) {
+          clearThumbnails(child);
+          child.remove();
+        }
+      rows.forEach((row, index) => {
+        if (list.children[index] !== row)
+          list.insertBefore(row, list.children[index] ?? null);
+      });
+    }
+    if (id && !focused.isConnected)
       document
         .getElementById(id)
         ?.querySelector(focused.localName)
         ?.focus({ preventScroll: true });
   } catch (e) {
     if (seq === sequence) {
+      syncPreview([]);
+      clearThumbnails(list);
       list.replaceChildren();
       $("#pages").hidden = true;
       $("#summary").textContent = e.message;
@@ -162,6 +202,9 @@ $("#auth").onclick = async () => {
   );
   if (value === null) return;
   token = value;
+  resetSource();
+  syncPreview([]);
+  clearThumbnails(list);
   offset = 0;
   $("#error").textContent = "";
   list.replaceChildren();
@@ -197,17 +240,94 @@ function validate({ url, mode, start, end }) {
     );
   }
 }
-form.onsubmit = async (e) => {
+let checked;
+const source = $("#source"),
+  confirm = $("#confirm");
+function resetSource() {
+  checked = undefined;
+  source.hidden = true;
+  $("#hint").hidden = false;
+  $("#source b").textContent = $("#source small").textContent = "";
+  $("#source canvas").hidden = true;
+  $("#error").textContent = "";
+}
+form.url.oninput = resetSource;
+$("#modes").addEventListener("change", resetSource);
+async function showSource(url, mode) {
+  resetSource();
+  const info = await api("get-video-info", { url });
+  const { title, uploader, extractor, duration, image, live_status } = info;
+  $("#source b").textContent = title || new URL(url).hostname;
+  $("#source small").textContent = [
+    uploader,
+    extractor,
+    duration !== "unknown" && duration,
+    outputs[mode],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const canvas = $("#source canvas");
+  if (image) {
+    try {
+      const bytes = Uint8Array.from(atob(image.bytes), (ch) =>
+        ch.charCodeAt(0),
+      );
+      const bitmap = await createImageBitmap(
+        new Blob([bytes], { type: image.type }),
+        { resizeWidth: 320 },
+      );
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close();
+      canvas.hidden = false;
+    } catch {
+      // A missing or unsupported cover should not block a download.
+    }
+  }
+  source.hidden = false;
+  $("#hint").hidden = true;
+  confirm.hidden = ["is_live", "is_upcoming"].includes(live_status);
+  if (confirm.hidden)
+    throw Error("Live and upcoming streams cannot be downloaded.");
+  checked = { url, mode, duration: info.duration_seconds };
+  confirm.textContent =
+    mode === "speech"
+      ? "Transcribe audio"
+      : "Download " + (mode === "video" ? "video" : outputs[mode]);
+}
+form.onsubmit = (e) => {
   e.preventDefault();
+  run(false);
+};
+confirm.onclick = () => run(true);
+async function run(approved) {
+  if (form.inert) return;
   const args = Object.fromEntries(new FormData(form)),
     { mode, url, start, end } = args;
   $("#error").textContent = "";
   try {
+    if (!approved && mode !== "playlist") resetSource();
     validate(args);
+    if (approved && (checked?.url !== url || checked.mode !== mode)) {
+      resetSource();
+      throw Error("Check the link again.");
+    }
+    if (
+      approved &&
+      checked.duration > 0 &&
+      ((mode === "clip" && +end > checked.duration + 0.05) ||
+        (mode === "frame" && +start >= checked.duration))
+    )
+      throw Error("Choose a time within the video duration.");
     form.inert = true;
     $("section").inert = true;
     $("#auth").disabled = true;
-    $("#submit").textContent = "Working…";
+    $("#submit").textContent = approved ? "Working…" : "Checking…";
+    if (!approved && mode !== "playlist") {
+      await showSource(url, mode);
+      return;
+    }
     if (mode === "playlist") {
       const { items, previewToken } = await api("download-playlist", { url });
       if (!items.length) throw Error("This playlist is empty.");
@@ -246,6 +366,7 @@ form.onsubmit = async (e) => {
         idempotencyKey: crypto.randomUUID(),
       });
     form.url.value = "";
+    resetSource();
     offset = 0;
     await refresh();
   } catch (e) {
@@ -256,11 +377,11 @@ form.onsubmit = async (e) => {
       $("section").inert = false;
       $("#auth").disabled = false;
       $("#submit").textContent =
-        form.mode.value === "playlist" ? "Preview" : "Add job";
-      form.url.focus();
+        form.mode.value === "playlist" ? "Preview" : "Check link";
+      (checked && !approved ? confirm : form.url).focus();
     }
   }
-};
+}
 refresh();
 setInterval(() => {
   if (

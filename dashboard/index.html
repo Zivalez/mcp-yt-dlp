@@ -69,7 +69,18 @@
                 aria-describedby="error"
               />
             </div>
-            <button class="primary" id="submit">Add job</button>
+            <button class="primary" id="submit">Check link</button>
+          </div>
+          <small id="hint"
+            >Check the details first. Downloads start only after you
+            confirm.</small
+          >
+          <div id="source" hidden>
+            <canvas hidden aria-hidden="true"></canvas>
+            <div aria-live="polite"><b></b><small></small></div>
+            <button type="button" class="primary" id="confirm">
+              Download video
+            </button>
           </div>
           <p id="error" role="alert"></p>
         </form>
@@ -87,6 +98,11 @@
           </div>
           <p id="summary" role="status">Connecting…</p>
           <div id="list"></div>
+          <small id="retention" hidden
+            >Files expire at the time shown. Failed, cancelled, and expired jobs
+            stay in history for about 24 hours. Time offline counts. Cleanup
+            resumes at startup.</small
+          >
           <div id="pages" class="row" hidden>
             <button id="prev">Previous</button><span id="page"></span
             ><button id="next">Next</button>

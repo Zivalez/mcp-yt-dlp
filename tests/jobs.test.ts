@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm, readFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -53,7 +55,7 @@ async function setup(
     MIN_FREE_MB: "1",
   });
   const root = await storage(tmp);
-  const state = { jobs: new Jobs(c, root, c.rt, worker), c, root };
+  const state = { jobs: await Jobs.open(c, root, c.rt, worker), c, root };
   t.after(async () => {
     await state.jobs.close();
     await rm(tmp, { recursive: true, force: true });
@@ -97,18 +99,71 @@ test("bounded queue, active cancellation and queued cancellation", async (t) => 
 });
 test("restart resumes queued jobs and marks interrupted work", async (t) => {
   const state = await setup(t, slow);
-  assert.throws(() => new Jobs(state.c, state.root, state.c.rt, fake), {
+  await assert.rejects(Jobs.open(state.c, state.root, state.c.rt, fake), {
     code: "STORAGE_BUSY",
   });
   const a = state.jobs.submit("a", input),
     b = state.jobs.submit("b", input);
   await state.jobs.close();
-  state.jobs = new Jobs(state.c, state.root, state.c.rt, fake);
+  state.jobs = await Jobs.open(state.c, state.root, state.c.rt, fake);
   assert.equal(state.jobs.get(a.jobId, "a").reason, "INTERRUPTED");
   assert.equal(
     (await state.jobs.wait(b.jobId, "b", new AbortController().signal)).status,
     "ready",
   );
+});
+test("offline time counts toward file expiry and history retention before queued work resumes", async (t) => {
+  const state = await setup(t, fake);
+  const ready = state.jobs.submit("alice", input);
+  await state.jobs.wait(ready.jobId, "alice", AbortSignal.timeout(5000));
+  const path = join(state.root, ready.jobId, "media.mp4");
+  await state.jobs.close();
+  const db = new DatabaseSync(join(state.root, "jobs.sqlite"));
+  const now = Date.now();
+  try {
+    db.prepare("UPDATE jobs SET expires=? WHERE id=?").run(
+      now - 60000,
+      ready.jobId,
+    );
+    const insert = db.prepare(
+      "INSERT INTO jobs(id,owner,state,created,expires,request) VALUES(?, 'alice', ?, ?, ?, ?)",
+    );
+    for (let i = 0; i < 205; i++)
+      insert.run(
+        randomUUID(),
+        i % 2 ? "failed" : "cancelled",
+        now - 90000000,
+        now - 86400001,
+        null,
+      );
+    insert.run(randomUUID(), "queued", now, null, JSON.stringify(input));
+  } finally {
+    db.close();
+  }
+  state.c.MAX_STORAGE_MB = 1;
+  state.jobs = await Jobs.open(state.c, state.root, state.c.rt, fake);
+  await assert.rejects(access(path), { code: "ENOENT" });
+  const { jobs, nextCursor } = state.jobs.list("alice", 10, 0);
+  assert.equal(nextCursor, null);
+  assert.equal(jobs.length, 2);
+  assert.equal(state.jobs.get(ready.jobId, "alice").status, "expired");
+  const next = jobs.find((j) => j.jobId !== ready.jobId)!;
+  assert.equal(
+    (await state.jobs.wait(next.jobId, "alice", AbortSignal.timeout(5000)))
+      .status,
+    "ready",
+  );
+  const before = state.jobs.get(next.jobId, "alice");
+  assert.ok("expiresAt" in before);
+  await state.jobs.close();
+  state.jobs = await Jobs.open(state.c, state.root, state.c.rt, fake);
+  const after = state.jobs.get(next.jobId, "alice");
+  assert.ok("expiresAt" in after);
+  assert.equal(after.expiresAt, before.expiresAt);
+  await state.jobs.sweep(now + 86400000);
+  assert.throws(() => state.jobs.get(ready.jobId, "alice"), {
+    code: "NOT_FOUND",
+  });
 });
 test("only retries transient failure once", async (t) => {
   let n = 0;
