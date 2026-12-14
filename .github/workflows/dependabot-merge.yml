@@ -1,0 +1,36 @@
+name: Merge verified Dependabot patches
+on:
+  workflow_run:
+    workflows: [Verify, Publish Docker latest]
+    types: [completed]
+    branches: ["dependabot/npm_and_yarn/**", "dependabot/uv/**"]
+
+permissions: {}
+
+jobs:
+  patch:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: dependabot-patch-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    steps:
+      # Never check out a PR, use PR artifacts or install dependencies here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/dependabot_merge.py
+          sparse-checkout-cone-mode: false
+      - name: Revalidate the exact revision and squash eligible patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/dependabot_merge.py --merge

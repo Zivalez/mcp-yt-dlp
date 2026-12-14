@@ -2,6 +2,8 @@ name: Publish Docker latest
 on:
   push:
     branches: [main]
+  repository_dispatch:
+    types: [dependabot-patch-merged]
   pull_request:
     branches: [main]
 
@@ -29,19 +31,23 @@ jobs:
           python3 scripts/scan_image.py local/mcp:preview --profile full --output reports
 
   verify:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'repository_dispatch' && github.actor == 'github-actions[bot]' &&
+        github.event.client_payload.sha == github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       actions: read
       contents: read
     steps:
-      - name: Require successful push CI for this exact commit
+      - name: Require successful main CI for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          url="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA"
+          url="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=$GITHUB_EVENT_NAME&branch=main&head_sha=$GITHUB_SHA"
           while true; do
             run=$(gh api "$url" --jq '.workflow_runs[0]')
             if [[ -n "$run" && $(jq -r '.status' <<< "$run") == completed ]]; then
@@ -52,8 +58,8 @@ jobs:
           done
 
   build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -114,8 +120,8 @@ jobs:
           retention-days: 14
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

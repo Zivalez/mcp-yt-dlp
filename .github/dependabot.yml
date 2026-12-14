@@ -5,19 +5,27 @@ updates:
     schedule:
       interval: weekly
     groups:
-      npm-minor-patch:
+      npm-patches:
         applies-to: version-updates
         patterns: ["*"]
-        update-types: ["minor", "patch"]
+        update-types: ["patch"]
+      npm-minor:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor"]
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
     groups:
-      python-minor-patch:
+      python-patches:
         applies-to: version-updates
         patterns: ["*"]
-        update-types: ["minor", "patch"]
+        update-types: ["patch"]
+      python-minor:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor"]
   - package-ecosystem: docker
     directory: /
     schedule:

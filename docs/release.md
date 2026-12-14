@@ -65,7 +65,17 @@ Keep deployments private to trusted clients. Use the [security checklist](../SEC
 
 Push changes to a separate branch and open a pull request. Keep the branch up to date with `main`, resolve review threads and wait for all five GitHub Actions checks. These cover secrets, Node 24 and 26, and the full and compact containers. A solo maintainer can merge a passing pull request without a second reviewer. Direct pushes, force pushes and deletion of `main` are blocked.
 
-Dependabot checks npm, uv, Docker and GitHub Actions weekly. It groups routine minor and patch updates by ecosystem. Review major upgrades separately. Security updates can arrive outside the weekly schedule. Review and merge them manually.
+### Dependabot patch policy
+
+Dependabot checks npm, uv, Docker and GitHub Actions weekly. Security updates can arrive at any time. The [patch workflow](../.github/workflows/dependabot-merge.yml) starts once it is on `main`. The repository-wide auto-merge option can stay off.
+
+- Only stable npm and Python patch updates qualify, including development and runtime dependencies. Every changed package must keep its major and minor versions. Security fixes follow the same rules.
+- Minor and major updates, Docker images, GitHub Actions, changes to the package list and changes outside the expected manifest and lockfile need manual review.
+- The PR must come from Dependabot in this repository with one verified commit based on the current `main`. All five required jobs and the native ARM64 preview must pass on that revision. Drafts and PRs with the `no-automerge` label stay open.
+
+Add `no-automerge` before checks finish to hold a PR. After removing it, rerun a pull request workflow to retry. If the branch is behind, ask Dependabot to rebase and wait for fresh checks. Existing PRs are not merged retroactively.
+
+The merge job reads the PR files as data and runs only the policy from `main`. It requests a squash merge for the checked SHA without overriding branch rules. A successful merge sends the `dependabot-patch-merged` event to start CI and Docker publication because pushes made by the workflow token do not start push workflows. Check both runs on the merged commit before using the new image.
 
 Keep the Docker runtime and `@types/node` on Node 24 until the runtime upgrade is approved. Test both media profiles before changing the Node image. When updating uv, check the Dockerfile and CI version together.
 
