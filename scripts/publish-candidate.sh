@@ -5,7 +5,9 @@ set -euo pipefail
 image=${1:?Provide the scanned image ID}
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
 repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-candidate="$repo:check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+arch=${2:-amd64}
+[[ $arch == amd64 || $arch == arm64 ]]
+candidate="$repo:check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
 # Docker image IDs can refer to either a config or an image index.
 # Resolve the config from the same local platform archive that Trivy scanned.
 config=$(docker image save "$image" | python3 -c '
@@ -21,7 +23,7 @@ with tarfile.open(fileobj=sys.stdin.buffer,mode="r|*") as archive:
 ')
 [[ $config =~ ^sha256:[0-9a-f]{64}$ ]]
 docker tag "$image" "$candidate"
-docker push --platform linux/amd64 "$candidate" | tee "$RUNNER_TEMP/push.log"
+docker push --platform "linux/$arch" "$candidate" | tee "$RUNNER_TEMP/push.log"
 digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}) .*/\1/p' "$RUNNER_TEMP/push.log")
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
 docker buildx imagetools inspect "$repo@$digest" --raw | jq -e --arg id "$config" '.config.digest == $id' >/dev/null

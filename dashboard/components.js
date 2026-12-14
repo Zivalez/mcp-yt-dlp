@@ -95,7 +95,7 @@ export function progress(percent) {
   const track = element("div");
   track.className = "progress";
   track.setAttribute("role", "progressbar");
-  track.setAttribute("aria-label", "Download progress");
+  track.setAttribute("aria-label", "Job progress");
   if (percent != null) {
     const value = Math.min(100, Math.max(0, Math.round(percent)));
     track.setAttribute("aria-valuenow", String(value));

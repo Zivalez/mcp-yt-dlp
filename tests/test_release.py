@@ -36,7 +36,8 @@ class ReleaseTests(unittest.TestCase):
 
     def invoke(self, script, *args):
         return subprocess.run(
-            ["bash", f"scripts/{script}.sh", *args],
+            ["bash", str(Path(f"scripts/{script}.sh").resolve()), *args],
+            cwd=self.root,
             env=self.env,
             capture_output=True,
             timeout=10,
@@ -71,6 +72,49 @@ esac
         self.env["CONFIG"] = "sha256:" + "c" * 64
         self.assertEqual(self.invoke("publish-candidate", self.digest).returncode, 0)
         self.assertIn("digest=" + self.digest, (self.root / "output").read_text())
+        self.assertEqual(
+            self.invoke("publish-candidate", self.digest, "arm64").returncode, 0
+        )
+        self.assertIn("push --platform linux/arm64", self.calls.read_text())
+        self.assertNotEqual(
+            self.invoke("publish-candidate", self.digest, "other").returncode, 0
+        )
+
+    def test_index_requires_both_verified_platforms(self):
+        self.tool(
+            "docker",
+            """
+case "$3" in
+create) exit 0 ;;
+inspect) if [[ $5 == --raw ]]; then echo "$INDEX"; else echo "Digest: $DIGEST"; fi ;;
+*) exit 1 ;;
+esac
+""",
+        )
+        self.env["DIGEST"] = self.digest
+        manifests = []
+        for arch, char in [("amd64", "a"), ("arm64", "c")]:
+            folder = self.root / "reports" / f"platform-{arch}"
+            folder.mkdir(parents=True)
+            digest = "sha256:" + char * 64
+            (folder / f"{arch}.digest").write_text(digest)
+            manifests.append(
+                {"platform": {"architecture": arch, "os": "linux"}, "digest": digest}
+            )
+        for invalid in [
+            manifests[:1],
+            [manifests[0], manifests[0]],
+            [manifests[0], manifests[1] | {"digest": self.digest}],
+            [*manifests, manifests[1]],
+        ]:
+            self.env["INDEX"] = json.dumps({"manifests": invalid})
+            self.assertNotEqual(self.invoke("publish-index").returncode, 0)
+            self.assertFalse((self.root / "output").exists())
+        self.env["INDEX"] = json.dumps({"manifests": manifests})
+        result = self.invoke("publish-index")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("digest=" + self.digest, (self.root / "output").read_text())
+        self.assertNotIn(":latest", self.calls.read_text())
 
     def test_signature_and_both_attestations_are_required(self):
         args = ("verify-release", "Example/Media", "v2.1.0", self.digest)

@@ -1,0 +1,175 @@
+name: Publish Docker latest
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  arm-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the second architecture without registry access
+        run: |
+          docker buildx build --pull --platform linux/arm64 --target test --load -t local/mcp:test .
+          docker buildx build --platform linux/arm64 --target production --load -t local/mcp:preview .
+          bash scripts/smoke-image.sh local/mcp:preview
+          python3 scripts/scan_image.py local/mcp:preview --profile full --output reports
+
+  verify:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require successful push CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA"
+          while true; do
+            run=$(gh api "$url" --jq '.workflow_runs[0]')
+            if [[ -n "$run" && $(jq -r '.status' <<< "$run") == completed ]]; then
+              jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success"' <<< "$run"
+              break
+            fi
+            sleep 30
+          done
+
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test, build and scan the native image
+        id: build
+        run: |
+          set -euo pipefail
+          docker buildx build --pull --platform "linux/$ARCH" --target test --load -t local/mcp:test .
+          docker buildx build --platform "linux/$ARCH" --target production --load -t local/mcp:production \
+            --build-arg "SOURCE_URL=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          id=$(docker image inspect --format '{{.Id}}' local/mcp:production)
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$id")" = "linux/$ARCH"
+          bash scripts/smoke-image.sh "$id"
+          python3 scripts/scan_image.py "$id" --profile full --output reports
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Upload the scanned image by architecture
+        id: stage
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE_ID: ${{ steps.build.outputs.id }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash scripts/publish-candidate.sh "$IMAGE_ID" "$ARCH"
+      - name: Attest the platform SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.stage.outputs.repo }}
+          subject-digest: ${{ steps.stage.outputs.digest }}
+          sbom-path: reports/sbom.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - run: echo "${{ steps.stage.outputs.digest }}" > "reports/$ARCH.digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('reports/*') != '' }}
+        with:
+          name: platform-${{ matrix.arch }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: platform-*
+          path: reports
+      - name: Assemble and check both platform manifests
+        id: index
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash scripts/publish-index.sh
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign the multi-platform index
+        run: cosign sign --yes "${{ steps.index.outputs.repo }}@${{ steps.index.outputs.digest }}"
+      - name: Attest index provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.repo }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Verify and promote the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ steps.index.outputs.repo }}
+          DIGEST: ${{ steps.index.outputs.digest }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          workflow="$GITHUB_REPOSITORY/.github/workflows/docker-publish.yml"
+          cosign verify --certificate-identity "https://github.com/$workflow@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REPO@$DIGEST" >/dev/null
+          gh attestation verify "oci://$REPO@$DIGEST" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$workflow" --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping latest."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$REPO:latest" "$REPO@$DIGEST"
+          published=$(docker buildx imagetools inspect "$REPO:latest" | awk '$1=="Digest:" {print $2}')
+          test "$published" = "$DIGEST"
+          echo "Published $REPO:latest at $DIGEST" >> "$GITHUB_STEP_SUMMARY"

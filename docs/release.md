@@ -1,5 +1,24 @@
 # Optional release checklist
 
+## Automatic Docker images
+
+The [Docker workflow](../.github/workflows/docker-publish.yml) checks ARM64 on pull requests without publishing. Each push to `main` starts a publication run. It waits for CI on the same commit, then tests and scans native AMD64 and ARM64 builds. Both use the full profile without Whisper. Each platform has a CycloneDX SBOM attestation. The workflow signs the combined index, verifies its provenance and checks the current branch tip before updating `latest`.
+
+GitHub supplies the workflow token. Allow Actions to write packages and attestations. If a package already exists, grant this repository write access in its package settings. New packages default to private. Review visibility before sharing an image. Never deploy a `check-*` staging tag.
+
+To verify a published `latest` build, set `DIGEST` and `COMMIT` to the index digest and source revision from the successful run. Use the repository name with its original capitalization for the workflow identity.
+
+```sh
+image="ghcr.io/zivalez/mcp-yt-dlp@$DIGEST"
+workflow="Zivalez/mcp-yt-dlp/.github/workflows/docker-publish.yml"
+cosign verify --certificate-identity "https://github.com/$workflow@refs/heads/main" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image"
+gh attestation verify "oci://$image" --repo Zivalez/mcp-yt-dlp --signer-workflow "$workflow" \
+  --source-ref refs/heads/main --source-digest "$COMMIT" --deny-self-hosted-runners
+```
+
+## Manual version tags
+
 Only maintainers with approval should publish a release. Installing the project requires no publishing credentials.
 
 1. Review the clean checkout and lockfiles. Match versions in `package.json`, `package-lock.json`, and `pyproject.toml`. Wait for CI to pass on the exact revision.
@@ -42,6 +61,14 @@ The [compact profile](deployment.md#optional-compact-image) removes two librarie
 
 Keep deployments private to trusted clients. Use the [security checklist](../SECURITY.md), restrict media hosts and outbound access, and keep container limits enabled. Defer public hosting until the target environment has been tested and the operator has reviewed the remaining risks. No scan rule was relaxed.
 
+## Review changes to main
+
+Push changes to a separate branch and open a pull request. Keep the branch up to date with `main`, resolve review threads and wait for all five GitHub Actions checks. These cover secrets, Node 24 and 26, and the full and compact containers. A solo maintainer can merge a passing pull request without a second reviewer. Direct pushes, force pushes and deletion of `main` are blocked.
+
+Dependabot checks npm, uv, Docker and GitHub Actions weekly. It groups routine minor and patch updates by ecosystem. Review major upgrades separately. Security updates can arrive outside the weekly schedule. Review and merge them manually.
+
+Keep the Docker runtime and `@types/node` on Node 24 until the runtime upgrade is approved. Test both media profiles before changing the Node image. When updating uv, check the Dockerfile and CI version together.
+
 ## Before tagging a version
 
 - Use `git status --short` to include new files. Check the staged diff and test a clean checkout. Confirm that private configuration, models, media, and database files stay out of Git.
@@ -52,7 +79,7 @@ Keep deployments private to trusted clients. Use the [security checklist](../SEC
 
 ## Run the same image checks as CI
 
-Use Python 3.11 or later and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image.
+Use Python 3.11 or later and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image. Run one scan at a time on each Docker host because Trivy locks its shared cache.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'

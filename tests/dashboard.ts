@@ -100,11 +100,11 @@ try {
     assert.equal(service.jobs.list("local", 10, 0).jobs.length, 0);
     await url.fill("https://example.org/changed");
     assert.equal(
-      await page.getByRole("button", { name: "Download video" }).isVisible(),
+      await page.getByRole("button", { name: "Fetch video" }).isVisible(),
       false,
     );
     await click("Check link");
-    await click("Download video");
+    await click("Fetch video");
     await page.getByText("Ready", { exact: true }).waitFor();
     for (const width of [320, 390, 440, 640, 760, 956, 1024, 1280]) {
       await page.setViewportSize({ width, height: 780 });
@@ -113,13 +113,18 @@ try {
           "document.documentElement.scrollWidth <= innerWidth",
         ),
       );
-      if (process.env.DASH_SHOTS && width === 1280)
-        await page.screenshot({
-          path: join(process.env.DASH_SHOTS, width + ".png"),
-          fullPage: true,
-        });
     }
     if (process.env.DASH_SHOTS) {
+      await choose("MP4 clip");
+      await page.getByLabel("End (seconds)").fill("25");
+      await url.fill("https://example.org/video");
+      await click("Check link");
+      await page.getByRole("button", { name: "Fetch MP4 clip" }).waitFor();
+      await page.screenshot({
+        path: join(process.env.DASH_SHOTS, "dashboard-desktop.png"),
+        fullPage: true,
+        animations: "disabled",
+      });
       const mobile = await browser.newPage({
         viewport: { width: 440, height: 956 },
         deviceScaleFactor: 3,
@@ -131,9 +136,7 @@ try {
       await mobile.getByRole("radio", { name: "MP3 audio" }).check();
       await mobile.getByLabel("Media URL").fill("https://example.org/video");
       await mobile.getByRole("button", { name: "Check link" }).click();
-      await mobile
-        .getByRole("button", { name: "Download MP3 audio" })
-        .waitFor();
+      await mobile.getByRole("button", { name: "Fetch MP3 audio" }).waitFor();
       await mobile.evaluate(() => document.fonts.ready);
       await mobile.evaluate(() => window.scrollTo(0, 0));
       const png = await mobile.screenshot({
@@ -178,7 +181,7 @@ try {
         await page.getByLabel("End (seconds)").fill("25");
       await url.fill("https://example.org/demo");
       await click("Check link");
-      await click("Download " + mode);
+      await click("Fetch " + mode);
       await click("Preview");
       if (mode === "JPEG frame") await page.getByText(/320 × 180/).waitFor();
       else {
@@ -251,9 +254,9 @@ try {
       await click(mode === "Playlist" ? "Preview" : "Check link");
       if (mode !== "Playlist")
         await click(
-          mode === "Transcript" ? "Transcribe audio" : "Download " + mode,
+          mode === "Transcript" ? "Transcribe audio" : "Fetch " + mode,
         );
-      if (mode === "Playlist") await click("Download");
+      if (mode === "Playlist") await click("Fetch selection");
       if (mode === "Transcript") await click("Transcribe");
       await page.waitForFunction(() => !document.querySelector("form")!.inert);
     }
