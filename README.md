@@ -1,6 +1,8 @@
 # mcp-yt-dlp
 
 [![CI](https://github.com/Zivalez/mcp-yt-dlp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Zivalez/mcp-yt-dlp/actions/workflows/ci.yml)
+[![Docker build and publish](https://github.com/Zivalez/mcp-yt-dlp/actions/workflows/docker-publish.yml/badge.svg?branch=main&event=push)](https://github.com/Zivalez/mcp-yt-dlp/actions/workflows/docker-publish.yml)
+[![GHCR for Linux AMD64 and ARM64](https://img.shields.io/badge/GHCR-AMD64%20%2F%20ARM64-0969da)](https://github.com/Zivalez/mcp-yt-dlp/pkgs/container/mcp-yt-dlp)
 [![Node.js 24.11+](https://img.shields.io/badge/Node.js-24.11%2B-417E38)](package.json)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 [![License MIT](https://img.shields.io/badge/license-MIT-555)](LICENCE)
@@ -10,6 +12,16 @@ Give your AI agent access to YouTube search, video details, captions, and media 
 **Only download media you have permission to use.** AI agents should read [AGENTS.md](AGENTS.md) before making changes.
 
 [Install with an agent](#install-with-an-ai-agent) · [Local setup](#local-quick-start) · [Docker](#run-with-docker) · [VPS setup](#private-vps) · [Hardware](#hardware-guide) · [All 23 tools](#mcp-tools) · [FAQ](#faq)
+
+## Docker image
+
+Pull the public image from [GitHub Container Registry (GHCR)](https://github.com/Zivalez/mcp-yt-dlp/pkgs/container/mcp-yt-dlp) without signing in. Docker automatically selects the Linux AMD64 or ARM64 image for your machine.
+
+```sh
+docker pull ghcr.io/zivalez/mcp-yt-dlp:latest
+```
+
+This command only downloads the image. To start the server, [create your private configuration](#required-configuration) and choose [Docker run](#docker-run) or [Docker Compose](#docker-compose). Both options pull the image for you, so you can skip the separate pull.
 
 ## What you can do
 
@@ -105,9 +117,9 @@ Docker uses the full Debian media package by default. An [optional compact build
 
 ## Run with Docker
 
-The image includes Node.js, the TypeScript server, Python, yt-dlp, FFmpeg and the dashboard. Docker selects Linux AMD64 or ARM64 automatically. The server runs as a non-root user. It uses Streamable HTTP at `/mcp`. Legacy SSE is available at `/sse`. There is no stdio transport.
+The [Docker image](#docker-image) includes Node.js, Python, yt-dlp, FFmpeg and the dashboard. The server runs as a non-root user. It uses Streamable HTTP at `/mcp`. Legacy SSE is available at `/sse`. There is no stdio transport.
 
-After the first successful [main build](.github/workflows/docker-publish.yml), the image is available at `ghcr.io/zivalez/mcp-yt-dlp:latest`. Private packages require [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). For production, replace `:latest` with `@sha256:<verified-index-digest>`. To build from source instead, use the [VPS guide](#private-vps).
+For production, [verify the image](docs/release.md#automatic-docker-images) and replace `:latest` with `@sha256:<verified-index-digest>`. To build from source, follow the [VPS guide](#private-vps).
 
 ### Required configuration
 
