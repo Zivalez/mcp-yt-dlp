@@ -2,6 +2,8 @@ name: Verify
 on:
   pull_request:
   push:
+  repository_dispatch:
+    types: [dependabot-patch-merged]
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * 1'

@@ -1,0 +1,28 @@
+services:
+  mcp:
+    image: ghcr.io/zivalez/mcp-yt-dlp:latest
+    environment:
+      API_KEYS: ${API_KEYS:?Set API_KEYS}
+      SIGNING_KEY: ${SIGNING_KEY:?Set a separate signing key}
+      HOST: 0.0.0.0
+      PORT: "3000"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:3000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - downloads:/app/downloads
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    ulimits:
+      core: 0
+      nofile: 4096
+    mem_limit: 1g
+    cpus: 2.0
+    stop_grace_period: 25s
+    restart: unless-stopped
+volumes:
+  downloads:

@@ -9,7 +9,7 @@ Give your AI agent access to YouTube search, video details, captions, and media 
 
 **Only download media you have permission to use.** AI agents should read [AGENTS.md](AGENTS.md) before making changes.
 
-[Install with an agent](#install-with-an-ai-agent) · [Local setup](#local-quick-start) · [VPS setup](#private-vps) · [Hardware](#hardware-guide) · [All 23 tools](#mcp-tools) · [FAQ](#faq)
+[Install with an agent](#install-with-an-ai-agent) · [Local setup](#local-quick-start) · [Docker](#run-with-docker) · [VPS setup](#private-vps) · [Hardware](#hardware-guide) · [All 23 tools](#mcp-tools) · [FAQ](#faq)
 
 ## What you can do
 
@@ -42,11 +42,11 @@ For downloads, the file stays on the server until cleanup. Open the signed link 
 
 ## Dashboard
 
-Open the [local dashboard](http://127.0.0.1:3000/dashboard/) after startup. On a protected server, enter your regular user token under **Server access**.
+The dashboard is at `/dashboard/` on your server. If you run the server locally on the default port, open `http://127.0.0.1:3000/dashboard/` on the same computer after startup. On a protected server, enter your regular user token under **Server access**.
 
 1. Choose an output and paste a URL. Select **Check link** to see the title, creator, duration, and cover when available. This step does not queue a download.
-2. Select **Download video** or the action for your chosen output. For playlists, review the list and confirm the selection first.
-3. Use **Job history** to cancel a job, save a ready file to your device, or delete it from the server. Failed, cancelled, and expired entries normally disappear after 24 hours. Time offline counts.
+2. Select **Fetch video** or the corresponding action to prepare the file on the server. For playlists, review the list before selecting **Fetch selection**.
+3. In **Job history**, select **Download** on a ready job to save the file to your device. You can also cancel a job or delete a file from the server. Failed, cancelled, and expired entries normally disappear after 24 hours. Time offline counts.
 
 Select **Preview** on a ready job to watch a video or clip, listen to MP3 audio, or inspect a JPEG frame. Playback depends on your browser's codec support. You can still download a file if the browser cannot play it.
 
@@ -102,6 +102,85 @@ For scheduled agents or shared access, keep the server running on a private host
 Docker uses the full Debian media package by default. An [optional compact build](docs/deployment.md#optional-compact-image) includes fewer external libraries. Test your sources before switching.
 
 **Time offline counts.** A file ready at 10:00 expires at 12:00 by default, even if you stop the server at 10:15. If you restart at 14:00, the server removes the expired file before resuming the queue. The history entry is due for removal at 12:00 the next day. See [restart and cleanup details](docs/maintenance.md#restart-and-cleanup).
+
+## Run with Docker
+
+The image includes Node.js, the TypeScript server, Python, yt-dlp, FFmpeg and the dashboard. Docker selects Linux AMD64 or ARM64 automatically. The server runs as a non-root user. It uses Streamable HTTP at `/mcp`. Legacy SSE is available at `/sse`. There is no stdio transport.
+
+After the first successful [main build](.github/workflows/docker-publish.yml), the image is available at `ghcr.io/zivalez/mcp-yt-dlp:latest`. Private packages require [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry). For production, replace `:latest` with `@sha256:<verified-index-digest>`. To build from source instead, use the [VPS guide](#private-vps).
+
+### Required configuration
+
+In a new private directory, create a file named `.env`. The following commands use a POSIX shell and OpenSSL. They generate two independent secrets without displaying them or replacing an existing file.
+
+```sh
+(
+  set -euC
+  umask 077
+  token=$(openssl rand -hex 32)
+  signing=$(openssl rand -hex 32)
+  printf 'API_KEYS={"user":"%s"}\nSIGNING_KEY=%s\n' "$token" "$signing" > .env
+)
+```
+
+| Variable | Purpose |
+|---|---|
+| **API_KEYS** | Required for this setup. A JSON object maps each user ID to a unique token of at least 32 characters. Use the value for `user` in your client. |
+| **SIGNING_KEY** | Required. A separate secret of at least 32 characters signs file links. Keep it on the server. |
+| **HOST** and **PORT** | Set by the image to `0.0.0.0` and `3000` inside the container. Both examples expose only the host loopback interface. |
+| **PUBLIC_BASE_URL** | Use the origin your client can reach. The examples use `http://127.0.0.1:3000`. Set your HTTPS origin for a protected remote deployment. |
+| **DOWNLOADS_DIR** | Defaults to `/app/downloads` in Docker. Mount a persistent volume here for files and job history. |
+
+See [all optional settings](docs/configuration.md) for limits, cleanup, OAuth, storage and legacy SSE. The published image uses the full media profile without Whisper. For transcription, use the [AI build](docs/configuration.md#local-whisper).
+
+Choose one of the following options. Keep `.env` private and run only one server per volume.
+
+### Docker run
+
+```sh
+docker run -d --name mcp-yt-dlp --pull always \
+  --env-file .env -e PUBLIC_BASE_URL=http://127.0.0.1:3000 \
+  -p 127.0.0.1:3000:3000 -v mcp-yt-dlp-data:/app/downloads \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+  --ulimit core=0 --ulimit nofile=4096:4096 --memory 1g --cpus 2 \
+  --stop-timeout 25 ghcr.io/zivalez/mcp-yt-dlp:latest
+docker exec mcp-yt-dlp node scripts/cli.ts verify --mode docker --json
+```
+
+Wait for the container to become healthy if the first check runs too early. Use `docker stop mcp-yt-dlp` and `docker start mcp-yt-dlp` to pause and resume.
+
+### Docker Compose
+
+Save [docker-compose.yml](deploy/docker-compose.yml) next to the private `.env` file. This example pulls the published image and keeps the server running across reboots.
+
+```sh
+docker compose config --quiet
+docker compose pull
+docker compose up -d --wait
+docker compose exec -T mcp node scripts/cli.ts verify --mode docker --json
+```
+
+Use `docker compose stop` and `docker compose start` to keep your data. Open `http://127.0.0.1:3000/dashboard/` on the Docker host after startup.
+
+### Cursor client
+
+Set `MCP_TOKEN` in the environment that starts Cursor to the token for `user`. Add this entry to your personal `~/.cursor/mcp.json`, preserving other servers.
+
+```json
+{
+  "mcpServers": {
+    "media": {
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Restart the client and ask it to call `list-downloads`. For a VPS, use an SSH tunnel or a protected HTTPS endpoint that your client can reach.
 
 ## Private VPS
 

@@ -11,7 +11,7 @@ const statuses = {
   failed: "Failed",
   processing: "Processing",
   queued: "Queued",
-  running: "Downloading",
+  running: "Fetching",
   cancelled: "Cancelled",
   expired: "Expired",
 };
@@ -149,7 +149,7 @@ async function refresh() {
     empty.className = "empty";
     empty.append(
       element("b", "No jobs yet"),
-      element("p", "Add a link above to start your first download."),
+      element("p", "Add a link above to start your first job."),
     );
     syncPreview(data.jobs);
     if (!data.jobs.length) {
@@ -294,7 +294,7 @@ async function showSource(url, mode) {
   confirm.textContent =
     mode === "speech"
       ? "Transcribe audio"
-      : "Download " + (mode === "video" ? "video" : outputs[mode]);
+      : "Fetch " + (mode === "video" ? "video" : outputs[mode]);
 }
 form.onsubmit = (e) => {
   e.preventDefault();
@@ -333,9 +333,9 @@ async function run(approved) {
       if (!items.length) throw Error("This playlist is empty.");
       if (
         !(await ask(
-          "Download this selection?",
+          "Fetch these items on the server?",
           items.map((x, i) => i + 1 + ". " + (x.title || x.url)).join("\n"),
-          "Download",
+          "Fetch selection",
         ))
       )
         return;

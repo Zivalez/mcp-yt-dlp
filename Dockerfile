@@ -27,10 +27,12 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 ENV PATH="/opt/venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 MCP_OFFLINE_GUARD=1
 WORKDIR /app
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends python3 ca-certificates tini libstdc++6 libseccomp2 \
+    && apt-get install -y --no-install-recommends python3 ca-certificates tini libstdc++6 libatomic1 libseccomp2 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 node && useradd --uid 1000 --gid node --create-home node \
     && install -d -m 0700 -o node -g node /app/downloads
+# Check the copied Node binary with the libraries in the final runtime.
+RUN node --version
 COPY src/offline.py ./src/
 RUN python3 -I src/offline.py ffprobe -version >/dev/null \
     && python3 -I src/offline.py python3 -c 'import socket; exec("try: socket.socket()\nexcept PermissionError: pass\nelse: raise SystemExit(1)")'
@@ -60,8 +62,9 @@ RUN npm run check && npm test
 
 FROM runtime AS production
 LABEL io.modelcontextprotocol.server.name="io.github.Zivalez/mcp-yt-dlp"
-LABEL org.opencontainers.image.source="https://github.com/Zivalez/mcp-yt-dlp"
-ENV NODE_ENV=production PORT=3000 DOWNLOADS_DIR=/app/downloads
+ARG SOURCE_URL=https://github.com/Zivalez/mcp-yt-dlp
+LABEL org.opencontainers.image.source="${SOURCE_URL}"
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DOWNLOADS_DIR=/app/downloads
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY src ./src
 COPY dashboard ./dashboard

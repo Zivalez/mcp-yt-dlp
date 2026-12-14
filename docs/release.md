@@ -1,5 +1,24 @@
 # Optional release checklist
 
+## Automatic Docker images
+
+The [Docker workflow](../.github/workflows/docker-publish.yml) checks ARM64 on pull requests without publishing. Each push to `main` starts a publication run. It waits for CI on the same commit, then tests and scans native AMD64 and ARM64 builds. Both use the full profile without Whisper. Each platform has a CycloneDX SBOM attestation. The workflow signs the combined index, verifies its provenance and checks the current branch tip before updating `latest`.
+
+GitHub supplies the workflow token. Allow Actions to write packages and attestations. If a package already exists, grant this repository write access in its package settings. New packages default to private. Review visibility before sharing an image. Never deploy a `check-*` staging tag.
+
+To verify a published `latest` build, set `DIGEST` and `COMMIT` to the index digest and source revision from the successful run. Use the repository name with its original capitalization for the workflow identity.
+
+```sh
+image="ghcr.io/zivalez/mcp-yt-dlp@$DIGEST"
+workflow="Zivalez/mcp-yt-dlp/.github/workflows/docker-publish.yml"
+cosign verify --certificate-identity "https://github.com/$workflow@refs/heads/main" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image"
+gh attestation verify "oci://$image" --repo Zivalez/mcp-yt-dlp --signer-workflow "$workflow" \
+  --source-ref refs/heads/main --source-digest "$COMMIT" --deny-self-hosted-runners
+```
+
+## Manual version tags
+
 Only maintainers with approval should publish a release. Installing the project requires no publishing credentials.
 
 1. Review the clean checkout and lockfiles. Match versions in `package.json`, `package-lock.json`, and `pyproject.toml`. Wait for CI to pass on the exact revision.
@@ -42,6 +61,24 @@ The [compact profile](deployment.md#optional-compact-image) removes two librarie
 
 Keep deployments private to trusted clients. Use the [security checklist](../SECURITY.md), restrict media hosts and outbound access, and keep container limits enabled. Defer public hosting until the target environment has been tested and the operator has reviewed the remaining risks. No scan rule was relaxed.
 
+## Review changes to main
+
+Push changes to a separate branch and open a pull request. Keep the branch up to date with `main`, resolve review threads and wait for all five GitHub Actions checks. These cover secrets, Node 24 and 26, and the full and compact containers. A solo maintainer can merge a passing pull request without a second reviewer. Direct pushes, force pushes and deletion of `main` are blocked.
+
+### Dependabot patch policy
+
+Dependabot checks npm, uv, Docker and GitHub Actions weekly. Security updates can arrive at any time. The [patch workflow](../.github/workflows/dependabot-merge.yml) starts once it is on `main`. The repository-wide auto-merge option can stay off.
+
+- Only stable npm and Python patch updates qualify, including development and runtime dependencies. Every changed package must keep its major and minor versions. Security fixes follow the same rules.
+- Minor and major updates, Docker images, GitHub Actions, changes to the package list and changes outside the expected manifest and lockfile need manual review.
+- The PR must come from Dependabot in this repository with one verified commit based on the current `main`. All five required jobs and the native ARM64 preview must pass on that revision. Drafts and PRs with the `no-automerge` label stay open.
+
+Add `no-automerge` before checks finish to hold a PR. After removing it, rerun a pull request workflow to retry. If the branch is behind, ask Dependabot to rebase and wait for fresh checks. Existing PRs are not merged retroactively.
+
+The merge job reads the PR files as data and runs only the policy from `main`. It requests a squash merge for the checked SHA without overriding branch rules. A successful merge sends the `dependabot-patch-merged` event to start CI and Docker publication because pushes made by the workflow token do not start push workflows. Check both runs on the merged commit before using the new image.
+
+Keep the Docker runtime and `@types/node` on Node 24 until the runtime upgrade is approved. Test both media profiles before changing the Node image. When updating uv, check the Dockerfile and CI version together.
+
 ## Before tagging a version
 
 - Use `git status --short` to include new files. Check the staged diff and test a clean checkout. Confirm that private configuration, models, media, and database files stay out of Git.
@@ -52,7 +89,7 @@ Keep deployments private to trusted clients. Use the [security checklist](../SEC
 
 ## Run the same image checks as CI
 
-Use Python 3.11 or later and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image.
+Use Python 3.11 or later and Docker on the same host. The scanner exports each image to a temporary directory. Allow enough free space for the larger image. Run one scan at a time on each Docker host because Trivy locks its shared cache.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
