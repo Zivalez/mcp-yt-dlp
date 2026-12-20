@@ -2,14 +2,14 @@
 name = "mcp-yt-dlp"
 version = "2.1.0"
 requires-python = ">=3.11"
-dependencies = ["yt-dlp[default]==2026.12.6", "yt-dlp-ejs==0.9.0"]
+dependencies = ["yt-dlp[default]==2026.12.12", "yt-dlp-ejs==0.9.0"]
 
 [project.optional-dependencies]
 # faster-whisper 1.2.1 passes metadata_errors to av.open, removed in PyAV 19.
 ai = ["faster-whisper==1.2.1", "av==18.1.1"]
 
 [dependency-groups]
-dev = ["ruff==0.17.5"]
+dev = ["ruff==0.17.8"]
 
 [tool.uv]
 package = false
